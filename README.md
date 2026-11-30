@@ -3,6 +3,7 @@
 <a href="https://luaudocs.kohl.gg"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/img/link-docs-dark.svg"><img alt="Docs" src=".github/img/link-docs.svg"></picture></a>
 <a href="https://luaudocs.kohl.gg/api/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/img/link-api-dark.svg"><img alt="Example API" src=".github/img/link-api.svg"></picture></a>
 <a href="https://www.npmjs.com/package/luaudocs"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/img/link-npm-dark.svg"><img alt="npm" src=".github/img/link-npm.svg"></picture></a>
+<a href="https://discord.gg/kohl"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/main/.github/img/link-discord-dark.svg"><img alt="Discord" src="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/main/.github/img/link-discord.svg"></picture></a>
 </div>
 <br/>
 <br/>
