@@ -87,6 +87,7 @@ Pushes to the production branch deploy to `<project>.pages.dev`, and other branc
 
 - **`NODE_VERSION=22`** ensures the build image provides Node 22.12+.
 - **Configure the site URL.** Set `[docs] url` ([examples below](#base-path-vs-custom-domain)) or pass `--url https://<project>.pages.dev` in the build command so the build emits `sitemap.xml`.
+- **Disable preview deployments.** Preview builds also run on pull requests and non-production branches, such as release PRs or badge branches. Turn off preview deployments under **Settings > Builds > Branch control** to build only pushes to the production branch.
 - **Delete `.github/workflows/docs.yml`** if `init` created it so pushes don't also trigger a GitHub Pages build.
 
 To let browsers cache VitePress's content-hashed `/assets/*` files indefinitely on Cloudflare Pages, add `.luaudocs/public/_headers`:
