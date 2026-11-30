@@ -116,6 +116,13 @@ describe("the site quotes its sources verbatim", () => {
 		);
 	});
 
+	it("cites the current package.json version in deploying.md", () => {
+		const page = readFileSync(deployingPage, "utf8");
+		expect(page).toContain(
+			`LUAUDOCS_VERSION\` repository variable (for example, \`${pkg.version}\`)`,
+		);
+	});
+
 	it("resolves every intra-doc and cross-guide #fragment link across README, CONTRIBUTING, and .luaudocs", async () => {
 		const md = await createMarkdownRenderer(tempDir(), {}, "/");
 		installMarkupRule(md, {});
