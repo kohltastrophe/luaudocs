@@ -70,7 +70,7 @@ Deploying doesn't require a committed `luaudocs.toml` or `.luaudocs/` folder. Th
 Node is the only prerequisite. `build` runs `npm install` inside `.luaudocs/` when the pinned VitePress package isn't installed yet, and `actions/cache` caches npm packages and the Lute binary across runs.
 
 - **`--url`** passes the URL from `configure-pages` (overriding `[docs] url`), so project-pages base paths and custom domains work automatically.
-- **`LUAUDOCS_VERSION`** defaults to `latest` so `npx` always uses the current release instead of a cached older version. Set a `LUAUDOCS_VERSION` repository variable (for example, `0.3.2`) to pin a specific release across both the cache key and the build step.
+- **`LUAUDOCS_VERSION`** defaults to `latest` so `npx` always uses the current release instead of a cached older version. Set a `LUAUDOCS_VERSION` repository variable (for example, `0.4.0`) to pin a specific release across both the cache key and the build step.
 
 ## Cloudflare Pages
 

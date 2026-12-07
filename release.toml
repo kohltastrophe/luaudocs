@@ -1,0 +1,4 @@
+[release]
+versions = [
+  { file = ".luaudocs/guide/deploying.md", pattern = 'LUAUDOCS_VERSION` repository variable \(for example, `([^`]+)`\)' },
+]

@@ -1,8 +1,7 @@
 # Stages a publish to npm via OIDC Trusted Publishing and creates the `v*`
 # GitHub Release when `main` advances `package.json` to an unreleased version.
-# A lightweight check job gates the `release` environment so ordinary pushes to
-# `main` finish in seconds without re-running the test ladder. Actions are
-# pinned by SHA because `publish` holds `id-token: write`.
+# A lightweight check job gates the Bun build and `release` environment so
+# ordinary pushes to `main` finish in seconds without re-running the build.
 name: Release
 
 on:
@@ -25,35 +24,25 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    uses: kohltastrophe/release/.github/workflows/release.yml@v1
     permissions:
       actions: read
       contents: write
       pull-requests: write
-    outputs:
-      should_release: ${{ steps.release.outputs.should_release }}
-      should_build: ${{ steps.release.outputs.should_build }}
-      version: ${{ steps.release.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    with:
+      publish: false
+      wait-for-ci: ci.yml
+    secrets: inherit
 
-      - name: Release PR or Release
-        id: release
-        uses: kohltastrophe/release@v1
-        with:
-          wait-for-ci: ci.yml
-
-  publish:
+  build:
     needs: check
     if: needs.check.outputs.should_build == 'true'
     runs-on: ubuntu-latest
-    environment: release
     permissions:
-      contents: write # create the tag and GitHub Release
-      id-token: write # OIDC Trusted Publishing and npm provenance
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -74,35 +63,31 @@ jobs:
       - name: Build
         run: bun run build
 
-      # Same guard as CI: drive the CLI out of an extracted tarball with
-      # production deps only, so a packaging gap fails before publish, not after.
       - name: Packed tarball smoke test
         run: bun run test:pack
 
-      - name: Ensure latest npm for OIDC Trusted Publishing and staged publish
-        if: needs.check.outputs.should_release == 'true'
-        run: npm install -g npm@latest
-
-      # --ignore-scripts: stage the dist/ and src/generated/ output the steps
-      # above tested, not a fresh prepare rebuild nothing exercised.
-      # package.json publishConfig sets access: "public" and provenance: true.
-      # Both steps below are idempotent, so a failed run can simply be re-run:
-      # a version already on the registry skips stage publishing, and an
-      # existing release is edited rather than created again.
-      - name: Stage publish to npm via OIDC Trusted Publisher
-        if: needs.check.outputs.should_release == 'true'
-        env:
-          RELEASE_VERSION: ${{ needs.check.outputs.version }}
+      - name: Pack release tarball
         run: |
-          set -euo pipefail
-          if npm view "luaudocs@$RELEASE_VERSION" version >/dev/null 2>&1; then
-            echo "luaudocs@$RELEASE_VERSION is already on the registry; skipping stage publish"
-          else
-            npm stage publish --ignore-scripts
-          fi
+          mkdir -p .npm-pack
+          npm pack --ignore-scripts --pack-destination .npm-pack
 
-      - name: GitHub Release
-        if: needs.check.outputs.should_release == 'true'
-        uses: kohltastrophe/release@v1
+      - name: Upload packed npm tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          mode: publish
+          name: npm-package
+          path: .npm-pack/*.tgz
+
+  publish:
+    needs: [check, build]
+    if: needs.check.outputs.should_release == 'true'
+    uses: kohltastrophe/release/.github/workflows/npm.yml@v1
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+      id-token: write
+    with:
+      mode: publish
+      environment: release
+      artifact-name: npm-package
+    secrets: inherit
