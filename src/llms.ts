@@ -1,30 +1,6 @@
-/**
- * Generates `llms.txt` for two audiences:
- *
- * 1. **Published site (`<docs>/public/llms.txt` + `llms-full.txt`)**: written by
- *    `luaudocs build` so AI tools can read the published documentation without
- *    scraping HTML. Guides come before API pages because a model can derive the
- *    API surface from source code, whereas prose guides carry usage intent that
- *    only exists in the docs. Lists the changelog under `## Optional` and omits
- *    it from `llms-full.txt`. Setting `[docs] llms = false` opts out and leaves
- *    any existing files untouched. If a build produces no guides, API pages, or
- *    changelog, removes both files so a site that emptied its docs does not keep
- *    serving a stale index.
- *
- * 2. **Repository checkout (`llms.txt` at the project root)**: written by
- *    `luaudocs llms` for coding agents working in a local clone (typically
- *    referenced from `AGENTS.md` or `CLAUDE.md`). Uses the same `llms.txt`
- *    structure, but links to local paths and lists every API member individually,
- *    linking each signature to the exact `file#Lstart-Lend` lines that declare
- *    it. Reads only committed inputs (Luau sources, guides, and root
- *    `CHANGELOG.md`), never build artifacts, so every clone produces identical
- *    bytes and CI can verify the committed copy with `luaudocs llms --check`.
- *    Because it sits at the project root, `luaudocs llms` only overwrites a file
- *    that carries the generated marker, and `build` / `dev` never touch it.
- */
+/** Generates site `llms.txt` / `llms-full.txt` and low-churn repo-root `llms.txt`. */
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import type { SourceSpan } from "./docmodel";
 import { codeSpan, docSummary, linkDestination, plainMarkdown, unwrap } from "./markdown";
 import type { TreeNode } from "./nav";
 import {
@@ -44,12 +20,11 @@ import {
 	type PageModel,
 	type PageSection,
 	type PageType,
-	type ReexportInfo,
 } from "./pages";
 import {
 	badgeLabels,
-	genericsText,
-	inlineText,
+	formatMemberHead,
+	formatTypeHead,
 	READ_ONLY_LABEL,
 	reexportLabel,
 	renderProject,
@@ -71,344 +46,229 @@ interface Section {
 	entries: string[];
 }
 
-/**
- * Formats an `llms.txt` index shared by both outputs (H1 title, optional
- * blockquote summary, optional intro paragraphs, and one H2 section per entry list).
- */
+const escBrackets = (t: string) => t.replace(/[[\]]/g, "\\$&");
+const entry = (title: string, target: string, note: string) =>
+	`- [${title}](${linkDestination(target)})${note ? `: ${note}` : ""}`;
+const summaryText = (doc: string | undefined) => plainMarkdown(docSummary(doc));
+const stripSiteApiLinks = (t: string) => t.replace(/\[([^\]]+)\]\(\/api\/[^)\s]*\)/g, "$1");
+
 function llmsIndex(
 	title: string,
 	summary: string | undefined,
 	info: string[],
 	sections: Section[],
-): string {
+) {
 	const lines = [`# ${unwrap(title).trim()}`, ""];
 	const lead = summary ? unwrap(summary).trim() : "";
-	if (lead) {
-		lines.push(`> ${lead}`, "");
-	}
-	for (const paragraph of info) {
-		lines.push(paragraph, "");
-	}
-	for (const section of sections) {
-		lines.push(`## ${section.heading}`, "", ...section.entries, "");
-	}
+	if (lead) lines.push(`> ${lead}`, "");
+	for (const p of info) lines.push(p, "");
+	for (const s of sections) lines.push(`## ${s.heading}`, "", ...s.entries, "");
 	return lines.join("\n").trimEnd() + "\n";
 }
 
-/**
- * Collects the home page, guide pages (`## Guides`), API sections, and optional
- * changelog (`## Optional`) in the section order shared by both `llms.txt` outputs.
- */
-function collectDocSections(options: {
+function collectDocSections(opts: {
 	docsDir: string;
 	guides: GuideItem[];
 	changelogPath: string;
 	ignoreGeneratedHome?: boolean;
-	href: (page: DocPage) => string;
+	stripSiteLinks?: boolean;
+	href: (p: DocPage) => string;
 	api: Section[];
-}): { summary?: string; guidePages: DocPage[]; sections: Section[] } {
-	const listed = (page: DocPage) =>
-		entry(escapeBrackets(page.title), options.href(page), page.description ?? "");
-	// A `layout: home` hero page contributes its tagline rather than a page entry (`readHomePage`).
-	const found = readHomePage(options.docsDir);
-	const home = options.ignoreGeneratedHome && found?.generated ? undefined : found;
-	const guidePages = [...(home?.page ? [home.page] : []), ...flattenGuides(options.guides)];
-	const sections: Section[] = [];
-	if (guidePages.length > 0) {
-		sections.push({ heading: "Guides", entries: guidePages.map(listed) });
-	}
-	sections.push(...options.api);
-	const changelog = readDocPage(options.changelogPath, "/changelog");
-	if (changelog) {
-		sections.push({ heading: "Optional", entries: [listed(changelog)] });
-	}
+}) {
+	const listed = (p: DocPage) =>
+		entry(
+			escBrackets(p.title),
+			opts.href(p),
+			opts.stripSiteLinks ? stripSiteApiLinks(p.description ?? "") : (p.description ?? ""),
+		);
+	const found = readHomePage(opts.docsDir);
+	const home = opts.ignoreGeneratedHome && found?.generated ? undefined : found;
+	const guidePages = [...(home?.page ? [home.page] : []), ...flattenGuides(opts.guides)];
+	const sections: Section[] = [
+		...(guidePages.length > 0 ? [{ heading: "Guides", entries: guidePages.map(listed) }] : []),
+		...opts.api,
+	];
+	const changelog = readDocPage(opts.changelogPath, "/changelog");
+	if (changelog) sections.push({ heading: "Optional", entries: [listed(changelog)] });
 	return { summary: home?.tagline, guidePages, sections };
 }
 
-/*
- * ------------------------------------------------------------------- the site
- */
-
-/** Prepends an H1 title when a page body does not already start with one, since `llms-full.txt` concatenates pages into a single stream. */
-function titled(body: string, title: string): string {
-	return body.startsWith("# ") ? body : `# ${title}\n\n${body}`;
-}
-
-/** Walks `result.accessTree` depth-first so published `llms*.txt` matches `/api/` and `runLocalLlms` order. */
-function orderedPages(result: EmitResult): PageModel[] {
+export function syncLlms(context: BuildContext, guides: GuideItem[], result: EmitResult): void {
+	const { config, docsDir } = context;
+	if (!config.docs.llms) return;
+	const siteUrl = config.docs.url ?? "";
 	const ordered: PageModel[] = [];
 	const seen = new Set<string>();
-	const visit = (node: TreeNode) => {
-		if (!seen.has(node.page.moduleId)) {
-			seen.add(node.page.moduleId);
-			ordered.push(node.page);
+	const visit = (n: TreeNode) => {
+		if (!seen.has(n.page.moduleId)) {
+			seen.add(n.page.moduleId);
+			ordered.push(n.page);
 		}
-		node.children.forEach(visit);
+		n.children.forEach(visit);
 	};
 	result.accessTree.forEach(visit);
-	for (const page of result.pageModels) {
-		if (!seen.has(page.moduleId)) {
-			ordered.push(page);
-		}
-	}
-	return ordered;
-}
+	for (const p of result.pageModels) if (!seen.has(p.moduleId)) ordered.push(p);
 
-export function syncLlms(context: BuildContext, guides: GuideItem[], result: EmitResult): void {
-	const config = context.config;
-	if (!config.docs.llms) {
-		return;
-	}
-	const siteUrl = config.docs.url ?? "";
-	const api: Section[] = [];
 	const apiBodies: string[] = [];
-
-	const pages = orderedPages(result);
-	if (pages.length > 0) {
-		const entries: string[] = [];
-		for (const page of pages) {
-			entries.push(
-				entry(
-					escapeBrackets(displayTitle(page)),
-					`${siteUrl}${apiHref(page.slug)}`,
-					summaryText(pageSummaryDoc(page)),
-				),
-			);
-			const rendered = result.pages.get(apiPageFile(page.slug));
-			if (rendered !== undefined) {
-				apiBodies.push(plainMarkdown(rendered));
-			}
-		}
-		api.push({ heading: "API Reference", entries });
-	}
+	const api: Section[] =
+		ordered.length > 0
+			? [
+					{
+						heading: "API Reference",
+						entries: ordered.map((page) => {
+							const r = result.pages.get(apiPageFile(page.slug));
+							if (r !== undefined) apiBodies.push(plainMarkdown(r));
+							return entry(
+								escBrackets(displayTitle(page)),
+								`${siteUrl}${apiHref(page.slug)}`,
+								summaryText(pageSummaryDoc(page)),
+							);
+						}),
+					},
+				]
+			: [];
 
 	const { summary, guidePages, sections } = collectDocSections({
-		docsDir: context.docsDir,
+		docsDir,
 		guides,
-		// Read `changelog.md` from disk rather than checking `changelogEnabled` so a
-		// hand-written `<docs>/changelog.md` (without the generated marker) is indexed too.
-		changelogPath: join(context.docsDir, "changelog.md"),
-		href: (page) => `${siteUrl}${page.link}`,
+		changelogPath: join(docsDir, "changelog.md"),
+		href: (p) => `${siteUrl}${p.link}`,
 		api,
 	});
-	const bodies = [
-		...guidePages.map((guide) => titled(plainMarkdown(guide.text), guide.title)),
-		...apiBodies,
-	];
-
-	const publicDir = join(context.docsDir, "public");
-	// Passing `undefined` removes the file if it exists on disk.
-	const write = (name: string, content: string | undefined) =>
-		syncFile(join(publicDir, name), content);
-
+	const publicDir = join(docsDir, "public");
 	if (sections.length === 0) {
-		write("llms.txt", undefined);
-		write("llms-full.txt", undefined);
+		syncFile(join(publicDir, "llms.txt"), undefined);
+		syncFile(join(publicDir, "llms-full.txt"), undefined);
 		return;
 	}
-	write("llms.txt", llmsIndex(config.title, config.description ?? summary, [], sections));
-	// A changelog-only site has an `llms.txt` index but no page bodies for `llms-full.txt`.
-	write("llms-full.txt", bodies.length > 0 ? bodies.join("\n\n") + "\n" : undefined);
-}
-
-/*
- * --------------------------------------------------------------- the checkout
- */
-
-export const LOCAL_LLMS_FILE = "llms.txt";
-
-/** Escapes square brackets in plain link text so they cannot close the Markdown link early. */
-function escapeBrackets(text: string): string {
-	return text.replace(/[[\]]/g, "\\$&");
-}
-
-/** Formats a single list entry with a CommonMark-safe link destination. */
-function entry(title: string, target: string, notes: string): string {
-	return `- [${title}](${linkDestination(target)})${notes ? `: ${notes}` : ""}`;
-}
-
-/** Renders a doc string's lead sentence as a single line of plain Markdown without site chrome. */
-function summaryText(doc: string | undefined): string {
-	return plainMarkdown(docSummary(doc));
-}
-
-/**
- * Formats a badge as a bracketed prefix (`[Yields]`, `[Deprecated since v2: ...]`).
- * Deprecation badges inline their note because `llms.txt` has no separate notice
- * block. Leaves inner brackets (`[Tagged.create]`) unescaped because the file
- * defines no link reference definitions and no badge label is followed by `(`,
- * so Markdown parsers keep them as literal brackets.
- */
-function labelText(label: BadgeLabel): string {
-	const note = label.note ? unwrap(plainMarkdown(label.note)) : "";
-	return `[${note ? `${label.text}: ${note}` : label.text}]`;
-}
-
-/** Joins an entry's bracketed badge labels and trailing prose summary. */
-function notes(labels: Array<BadgeLabel | string | undefined>, ...texts: string[]): string {
-	const bracketed = labels
-		.filter((label) => label !== undefined)
-		.map((label) => (typeof label === "string" ? `[${label}]` : labelText(label)));
-	return [...bracketed, ...texts].filter(Boolean).join(" ");
-}
-
-function reexportText(re: ReexportInfo | undefined): string | undefined {
-	return re ? reexportLabel(re) : undefined;
-}
-
-/** Link-formatting helpers scoped to the target file's directory. */
-interface Linker {
-	/** Formats a project-relative file path relative to the output file. */
-	file: (path: string) => string;
-	/** Formats a source span as `path#Lstart-Lend` relative to the output file. */
-	span: (span: SourceSpan) => string;
-	/** Maps member id -> callee display name for constructor lists. */
-	callees: Map<string, string>;
-}
-
-function typeEntry(ty: PageType, link: Linker): string {
-	let head: string;
-	if (ty.kind === "typefunction") {
-		head = `type function ${ty.name}${genericsText(ty.generics)}${inlineText(ty.params ?? [])}`;
-	} else {
-		head = `type ${ty.name}${genericsText(ty.generics)}`;
-		// Inline a single-line definition directly in the heading. Multi-line
-		// definitions (or lines containing a `--` field comment) stay behind the source link.
-		const line = ty.definition?.length === 1 ? inlineText(ty.definition[0]!) : undefined;
-		if (line !== undefined && !line.includes("--")) {
-			head += ` = ${line}`;
-		}
-	}
-	return entry(
-		codeSpan(head),
-		link.span(ty.source),
-		notes(
-			[...badgeLabels(ty.tags, ty.visibility), reexportText(ty.reexport)],
-			summaryText(ty.doc),
-		),
+	const bodies = [
+		...guidePages.map((g) => {
+			const b = plainMarkdown(g.text);
+			return b.startsWith("# ") ? b : `# ${g.title}\n\n${b}`;
+		}),
+		...apiBodies,
+	];
+	syncFile(
+		join(publicDir, "llms.txt"),
+		llmsIndex(config.title, config.description ?? summary, [], sections),
+	);
+	syncFile(
+		join(publicDir, "llms-full.txt"),
+		bodies.length > 0 ? bodies.join("\n\n") + "\n" : undefined,
 	);
 }
 
-function memberEntry(section: PageSection, member: PageMember, link: Linker): string {
-	if (member.kind === "prop") {
-		const type = member.type ? `: ${inlineText(member.type)}` : "";
+export const LOCAL_LLMS_FILE = "llms.txt";
+
+const notes = (labels: Array<BadgeLabel | string | undefined>, ...texts: string[]) =>
+	[
+		...labels
+			.filter((l) => l !== undefined)
+			.map((l) => {
+				if (typeof l === "string") return `[${l}]`;
+				const n = l.note ? unwrap(plainMarkdown(l.note)) : "";
+				return `[${n ? `${l.text}: ${n}` : l.text}]`;
+			}),
+		...texts,
+	]
+		.filter(Boolean)
+		.join(" ");
+
+interface Linker {
+	file: (path: string) => string;
+	callees: Map<string, string>;
+	canonicalNames: Map<string, string>;
+}
+
+const ctorText = (section: PageSection | undefined, link: Linker) => {
+	const names = (section?.constructors ?? [])
+		.map((id) => link.callees.get(id))
+		.filter((n): n is string => n !== undefined);
+	return names.length > 0 ? `Constructors: ${names.map(codeSpan).join(", ")}.` : "";
+};
+
+function declEntry(
+	display: string,
+	aliasDisplay: string,
+	decl: PageType | PageMember,
+	link: Linker,
+	extraBadge?: string,
+): string {
+	const canonical =
+		decl.reexport && !decl.reexport.module && decl.reexport.targetId
+			? link.canonicalNames.get(decl.reexport.targetId)
+			: undefined;
+	if (canonical) {
 		return entry(
-			codeSpan(`${memberAccess(section.container, member.name)}${type}`),
-			// A whole-module mount links to the mounted module's file rather than a line span.
-			member.reexport?.module ? link.file(member.source.file) : link.span(member.source),
+			codeSpan(aliasDisplay),
+			link.file(decl.source.file),
 			notes(
-				[
-					...badgeLabels(member.tags, member.visibility),
-					member.readonly ? READ_ONLY_LABEL : undefined,
-					reexportText(member.reexport),
-				],
-				summaryText(member.doc),
+				[decl.reexport ? reexportLabel(decl.reexport) : undefined],
+				`Alias of ${codeSpan(canonical)}.`,
 			),
 		);
 	}
 	return entry(
-		codeSpan(`${member.signature.callee}${inlineText(member.signature.segs)}`),
-		link.span(member.source),
+		codeSpan(display),
+		link.file(decl.source.file),
 		notes(
-			[...badgeLabels(member.tags, member.visibility), reexportText(member.reexport)],
-			summaryText(member.doc),
+			[
+				...badgeLabels(decl.tags, decl.visibility),
+				extraBadge,
+				decl.reexport ? reexportLabel(decl.reexport) : undefined,
+			],
+			summaryText(decl.doc),
 		),
 	);
 }
 
-/** Formats `"Constructors: `A.new`, `B.from`."` for sections with resolved constructors. */
-function constructorText(section: PageSection | undefined, link: Linker): string {
-	const names = (section?.constructors ?? [])
-		.map((id) => link.callees.get(id))
-		.filter((name) => name !== undefined);
-	return names.length > 0 ? `Constructors: ${names.map(codeSpan).join(", ")}.` : "";
-}
-
-/** Lists a section's members, grouped by kind in page heading order. */
-function memberEntries(section: PageSection, link: Linker): string[] {
-	return membersByKind(section).flatMap(({ members }) =>
-		members.map((member) => memberEntry(section, member, link)),
-	);
-}
-
-/** Lists a module entry, its types, its primary members, and each nested class with its members. */
 function moduleEntries(page: PageModel, link: Linker): string[] {
 	const [primary, ...nested] = page.sections;
 	const entries = [
 		entry(
-			escapeBrackets(page.title),
+			escBrackets(page.title),
 			link.file(page.source.file),
 			notes(
 				badgeLabels(page.tags),
 				summaryText(pageSummaryDoc(page)),
-				constructorText(primary, link),
+				ctorText(primary, link),
 			),
 		),
-		...page.types.map((ty) => typeEntry(ty, link)),
+		...page.types.map((ty) =>
+			declEntry(formatTypeHead(ty), `${page.title}.${ty.name}`, ty, link),
+		),
 	];
-	if (primary) {
-		entries.push(...memberEntries(primary, link));
-	}
-	for (const section of nested) {
+	const pushMembers = (s: PageSection) => {
+		for (const { members } of membersByKind(s)) {
+			for (const m of members) {
+				entries.push(
+					declEntry(
+						formatMemberHead(s, m),
+						memberAccess(s.container, m.name),
+						m,
+						link,
+						m.kind === "prop" && m.readonly ? READ_ONLY_LABEL : undefined,
+					),
+				);
+			}
+		}
+	};
+	if (primary) pushMembers(primary);
+	for (const s of nested) {
 		entries.push(
 			entry(
-				codeSpan(section.container),
-				section.source ? link.span(section.source) : link.file(page.source.file),
-				notes(
-					badgeLabels(section.tags),
-					summaryText(section.doc),
-					constructorText(section, link),
-				),
+				codeSpan(s.container),
+				link.file((s.source ?? page.source).file),
+				notes(badgeLabels(s.tags), summaryText(s.doc), ctorText(s, link)),
 			),
-			...memberEntries(section, link),
 		);
+		pushMembers(s);
 	}
 	return entries;
 }
 
-/**
- * Builds one section per module in depth-first access-tree order (matching the
- * API overview page), each headed by its public access path.
- */
-function apiSections(accessTree: TreeNode[], link: Linker): Section[] {
-	const sections: Section[] = [];
-	const visitNode = (node: TreeNode) => {
-		sections.push({
-			heading: node.access ?? displayTitle(node.page),
-			entries: moduleEntries(node.page, link),
-		});
-		node.children.forEach(visitNode);
-	};
-	accessTree.forEach(visitNode);
-	return sections;
-}
+const shellWord = (w: string) => (/^[\w./@-]+$/.test(w) ? w : JSON.stringify(w));
 
-/** Quotes a shell argument only when it contains characters outside `[\w./@-]`. */
-function shellWord(word: string): string {
-	return /^[\w./@-]+$/.test(word) ? word : JSON.stringify(word);
-}
-
-/**
- * Formats the exact command that regenerates `target` when run from `target`'s
- * parent directory (the project root by default). Uses `@latest` so `npx` does
- * not reuse a stale cached version across releases.
- */
-function regenerateCommand(root: string, target: string): string {
-	const words = ["npx", "luaudocs@latest", "llms"];
-	const dir = toPosix(relative(dirname(target), root));
-	if (dir !== "") {
-		words.push(shellWord(dir));
-	}
-	if (dir !== "" || basename(target) !== LOCAL_LLMS_FILE) {
-		words.push("--out", shellWord(basename(target)));
-	}
-	return words.join(" ");
-}
-
-/**
- * Renders the checkout `llms.txt` for `target`, with every link relative to
- * `dirname(target)`.
- */
 export function renderLocalLlms(
 	context: BuildContext,
 	guides: GuideItem[],
@@ -417,51 +277,61 @@ export function renderLocalLlms(
 ): string {
 	const { config, root, docsDir } = context;
 	const local = (abs: string) => toPosix(relative(dirname(target), abs));
-	const file = (path: string) => local(join(root, path));
-	const callees = new Map(
-		result.pageModels.flatMap((page) =>
-			page.sections.flatMap((section) =>
-				section.members.flatMap((m) =>
-					m.kind !== "prop" ? [[m.id, m.signature.callee] as const] : [],
-				),
-			),
-		),
-	);
-	const link: Linker = {
-		file,
-		span: (span) =>
-			`${file(span.file)}#L${span.line}${span.endLine ? `-L${span.endLine}` : ""}`,
-		callees,
+	const callees = new Map<string, string>();
+	const canonicalNames = new Map<string, string>();
+	for (const page of result.pageModels) {
+		for (const ty of page.types)
+			if (!ty.reexport) canonicalNames.set(ty.id, `${page.title}.${ty.name}`);
+		for (const s of page.sections) {
+			if (s.id) canonicalNames.set(s.id, s.container);
+			for (const m of s.members) {
+				if (m.kind !== "prop") callees.set(m.id, m.signature.callee);
+				if (!m.reexport) {
+					canonicalNames.set(
+						m.id,
+						m.kind === "prop" ? memberAccess(s.container, m.name) : m.signature.callee,
+					);
+				}
+			}
+		}
+	}
+	const link: Linker = { file: (p) => local(join(root, p)), callees, canonicalNames };
+	const api: Section[] = [];
+	const visit = (n: TreeNode) => {
+		api.push({
+			heading: n.access ?? displayTitle(n.page),
+			entries: moduleEntries(n.page, link),
+		});
+		n.children.forEach(visit);
 	};
-	const api = apiSections(result.accessTree, link);
+	result.accessTree.forEach(visit);
+
 	const { summary, guidePages, sections } = collectDocSections({
 		docsDir,
 		guides,
-		// Read the root `CHANGELOG.md` directly (`<docs>/changelog.md` is build-generated).
 		changelogPath: join(root, "CHANGELOG.md"),
-		// Ignore a build-generated `index.md` because a fresh clone does not have
-		// it, and `luaudocs llms` must produce identical output on a clean checkout.
 		ignoreGeneratedHome: true,
-		href: (page) => local(page.file),
+		stripSiteLinks: true,
+		href: (p) => local(p.file),
 		api,
 	});
-
 	const covers = [
 		guidePages.length > 0 ? "its guides" : undefined,
 		api.length > 0 ? "every module, type, and member its Luau source exposes" : undefined,
-	].filter((part) => part !== undefined);
+	].filter((p) => p !== undefined);
+	const relDir = toPosix(relative(dirname(target), root));
+	const regen = [
+		"npx",
+		"luaudocs@latest",
+		"llms",
+		...(relDir !== "" ? [shellWord(relDir)] : []),
+		...(relDir !== "" || basename(target) !== LOCAL_LLMS_FILE
+			? ["--out", shellWord(basename(target))]
+			: []),
+	].join(" ");
 	const info = [
-		`This file indexes the project for coding agents reading a local copy of it, in the llms.txt format${
-			covers.length > 0 ? `: ${covers.join(", then ")}` : ""
-		}. Links are relative to this file${
-			api.length > 0
-				? ", and each API entry links the lines that declare it, directly below its doc comment"
-				: ""
-		}.`,
-		`Keep it current: after changing the public surface, a doc comment, or a guide, run \`${regenerateCommand(
-			root,
-			target,
-		)}\` in this directory and commit the result. When nothing listed here changed, the command leaves the file as it is.`,
+		`This file indexes the project for coding agents reading a local copy of it, in the llms.txt format${covers.length > 0 ? `: ${covers.join(", then ")}` : ""}. Links are relative to this file.`,
+		`Keep it current: after changing the public surface, a doc comment, or a guide, run \`${regen}\` in this directory and commit the result. When nothing listed here changed, the command leaves the file as it is.`,
 	];
 	return (
 		`${GENERATED_COMMENT_MARK}: edits here are lost the next time \`luaudocs llms\` runs. -->\n` +
@@ -470,54 +340,34 @@ export function renderLocalLlms(
 }
 
 export interface LocalLlmsOptions {
-	/** Absolute path of the file to write. */
 	target: string;
-	/** When true, compares only and reports a missing or stale file instead of writing it. */
 	check?: boolean;
-	/** Pre-rendered model (used by tests), reported the same way as a fresh extraction. */
 	rendered?: RenderedModel;
 }
-
 export type LocalLlmsOutcome =
 	| { status: "written" | "unchanged" | "missing" | "stale" }
 	| { status: "failed"; errors: number };
 
-/**
- * Runs `luaudocs llms`. Refuses to overwrite a user-owned file, extracts and
- * renders the project, and writes (or compares under `--check`) the target file.
- * Extraction errors abort without writing so a broken file never shrinks the
- * committed API index. Normalizes CRLF when comparing so Windows checkouts
- * neither fail `--check` nor have their line endings flipped.
- */
 export async function runLocalLlms(
 	context: BuildContext,
 	options: LocalLlmsOptions,
 ): Promise<LocalLlmsOutcome> {
 	const { target } = options;
 	const previous = existsSync(target) ? readFileSync(target, "utf8") : undefined;
-	// Check ownership before spawning anything. Without the generated marker,
-	// `target` belongs to the user.
 	if (previous !== undefined && !isGeneratedFile(previous)) {
 		throw new Error(
 			`${target} was not written by luaudocs, so it is left alone; pass --out to write the index somewhere else`,
 		);
 	}
-	// Walk guides first, as in `runBuild`, so a malformed `_category_` sidecar
-	// throws before spawning the extractor.
 	const guides = collectGuides(context.docsDir);
 	const { result, counts } = await renderProject(context, options.rendered, {
 		skipDependencies: true,
+		cacheDir: existsSync(context.docsDir) ? undefined : false,
 	});
-	if (counts.errors > 0) {
-		return { status: "failed", errors: counts.errors };
-	}
+	if (counts.errors > 0) return { status: "failed", errors: counts.errors };
 	const content = renderLocalLlms(context, guides, result, target);
-	if (previous?.replace(/\r\n/g, "\n") === content) {
-		return { status: "unchanged" };
-	}
-	if (options.check) {
-		return { status: previous === undefined ? "missing" : "stale" };
-	}
+	if (previous?.replace(/\r\n/g, "\n") === content) return { status: "unchanged" };
+	if (options.check) return { status: previous === undefined ? "missing" : "stale" };
 	writeIfChanged(target, content);
 	return { status: "written" };
 }

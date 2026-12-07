@@ -9,15 +9,15 @@ lastUpdated: false
 
 <!-- #region color -->
 
-# Color <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+# Color <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#color}
 
 Two nested tables, so each becomes its own section on the page.
 
-## Linear <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L27" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+## Linear <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L27" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#linear}
 
 <!-- #region fromgamma -->
 
-### `fromGamma` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L4-L6" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `fromGamma` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L4-L6" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#fromgamma}
 
 ```luau
 Color.Linear.fromGamma(channel: number): number
@@ -29,7 +29,7 @@ Converts a gamma-encoded channel to linear
 
 <!-- #region togamma -->
 
-### `toGamma` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L9-L11" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `toGamma` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L9-L11" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#togamma}
 
 ```luau
 Color.Linear.toGamma(channel: number): number
@@ -39,11 +39,11 @@ Converts a linear channel back to gamma-encoded
 
 <!-- #endregion togamma -->
 
-## Polar <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L28" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+## Polar <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L28" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#polar}
 
 <!-- #region fromcartesian -->
 
-### `fromCartesian` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L16-L18" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `fromCartesian` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L16-L18" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#fromcartesian}
 
 ```luau
 Color.Polar.fromCartesian(x: number, y: number): number
@@ -55,7 +55,7 @@ Converts cartesian coordinates to an angle
 
 <!-- #region tocartesian -->
 
-### `toCartesian` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L21-L23" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `toCartesian` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L21-L23" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#tocartesian}
 
 ```luau
 Color.Polar.toCartesian(angle: number): (number, number)

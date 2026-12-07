@@ -211,11 +211,14 @@ export function apiSidebar(tree: TreeNode[]): SidebarItem[] {
  * `<nav class="luaudocs-tree">` landmark (styled with tree branch lines in
  * `luaudocs.css` while remaining standard Markdown for `llms-full.txt`).
  */
-export function renderApiIndex(tree: TreeNode[], linkify: (markdown: string) => string): string {
+export function renderApiIndex(
+	tree: TreeNode[],
+	linkify: (markdown: string, page?: PageModel) => string,
+): string {
 	const lines: string[] = [];
 	const walk = (node: TreeNode, depth: number) => {
 		const first = docSummary(pageSummaryDoc(node.page));
-		const summary = first ? `: ${linkify(first)}` : "";
+		const summary = first ? `: ${linkify(first, node.page)}` : "";
 		const title = escapeMarkdown(displayTitle(node.page));
 		const href = linkDestination(apiHref(node.page.slug));
 		lines.push(`${"    ".repeat(depth)}- [${title}](${href})${summary}`);

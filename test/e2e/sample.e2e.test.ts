@@ -362,7 +362,7 @@ describe("llms", () => {
 		expect(index).toContain(`\n# ${basename(projectDir)}\n`);
 		expect(index).toContain("\n## Sample.State\n");
 		expect(index).toMatch(
-			/- \[`State:Connect\(callback: Type\.Function\): Type\.Function`\]\(src\/State\.luau#L\d+-L\d+\): Adds a hook/,
+			/- \[`State:Connect\(callback: Type\.Function\): Type\.Function`\]\(src\/State\.luau\): Adds a hook/,
 		);
 		// the extraction was all it needed: no docs dir came into being
 		expect(existsSync(join(projectDir, ".luaudocs"))).toBe(false);
@@ -397,7 +397,7 @@ describe("llms", () => {
 		const elsewhere = await cli(["llms", "--out", "agents/api.txt"], projectDir);
 		expect(elsewhere.exitCode, elsewhere.stderr).toBe(0);
 		expect(readFileSync(join(projectDir, "agents", "api.txt"), "utf8")).toContain(
-			"](../src/State.luau#L",
+			"](../src/State.luau)",
 		);
 	}, 120_000);
 });

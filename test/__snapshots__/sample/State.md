@@ -9,21 +9,21 @@ lastUpdated: false
 
 <!-- #region state -->
 
-# State <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+# State <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#state}
 
 **Constructors:** [`Sample.compute`](/api/Sample#compute) · [`Sample.state`](/api/Sample#state-1)
 
 <!-- #region types -->
 
-## Types
+## Types {#types}
 
 <!-- #region statedata -->
 
-### `StateData` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L16-L23" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `StateData` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L16-L23" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#statedata}
 
-```luau luaudocs-links=[[83,92,"/api/Type#dict"],[93,106,"/api/Type#function"],[124,137,"/api/Type#function"],[156,164,"/api/Type#set"],[165,170,"/api/State#state-1"],[190,198,"/api/Type#set"],[199,204,"/api/State#state-1"]]
+```luau luaudocs-links=[[52,65,"/api/State#connect"],[81,90,"/api/Type#dict"],[91,104,"/api/Type#function"],[122,135,"/api/Type#function"],[154,162,"/api/Type#set"],[163,168,"/api/State#state-1"],[188,196,"/api/Type#set"],[197,202,"/api/State#state-1"]]
 type StateData<T> = {
-	--- Hooks registered through [State:Connect]
+	--- Hooks registered through State:Connect
 	_connections: Type.Dict<Type.Function>,
 	_computation: Type.Function?,
 	_dependencies: Type.Set<State<T>>,
@@ -36,7 +36,7 @@ type StateData<T> = {
 
 <!-- #region state-1 -->
 
-### `State` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L25" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `State` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L25" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#state-1}
 
 ```luau luaudocs-links=[[42,51,"/api/State#statedata"]]
 type State<T> = typeof(setmetatable({} :: StateData<T>, State))
@@ -48,7 +48,7 @@ A state is its data plus this metatable: the class type the page is built from.
 
 <!-- #region stateful -->
 
-### `Stateful` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L27" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Stateful` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L27" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#stateful}
 
 ```luau luaudocs-links=[[23,28,"/api/State#state-1"]]
 type Stateful<T> = T | State<T>
@@ -62,11 +62,11 @@ Either a plain value or a state holding one.
 
 <!-- #region properties -->
 
-## Properties
+## Properties {#properties}
 
 <!-- #region deferupdates -->
 
-### `deferUpdates` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L3" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `deferUpdates` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L3" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#deferupdates}
 
 ```luau
 State.deferUpdates: boolean
@@ -78,11 +78,11 @@ State.deferUpdates: boolean
 
 <!-- #region functions -->
 
-## Functions
+## Functions {#functions}
 
 <!-- #region isstate -->
 
-### `isState` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L7-L9" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `isState` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L7-L9" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#isstate}
 
 ```luau
 State.isState(object: any): boolean
@@ -94,7 +94,7 @@ Checks whether an object is a state
 
 <!-- #region raw -->
 
-### `raw` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L12-L14" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `raw` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L12-L14" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#raw}
 
 ```luau
 State.raw<T>(object: T): any
@@ -108,11 +108,11 @@ Gets the raw value of a state, or the input itself when it is not a state
 
 <!-- #region methods -->
 
-## Methods
+## Methods {#methods}
 
 <!-- #region connect -->
 
-### `Connect` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L44-L49" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Connect` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L44-L49" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#connect}
 
 ```luau luaudocs-links=[[24,37,"/api/Type#function"],[40,53,"/api/Type#function"]]
 State:Connect(callback: Type.Function): Type.Function
@@ -124,7 +124,7 @@ Adds a hook to run whenever the value changes, returning a disconnect function
 
 <!-- #region destroy -->
 
-### `Destroy` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L52-L56" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Destroy` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L52-L56" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#destroy}
 
 ```luau
 State:Destroy()

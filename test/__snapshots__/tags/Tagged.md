@@ -9,18 +9,18 @@ lastUpdated: false
 
 <!-- #region tagged -->
 
-# Tagged <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+# Tagged <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#tagged}
 
 Tag-torture fixture: every moonwave tag on a path from extractor to
 rendered page. See [`Widget`](/api/Widget) and [`Promise`](https://eryn.io/roblox-lua-promise/lib/) for prose links.
 
 <!-- #region types -->
 
-## Types
+## Types {#types}
 
 <!-- #region createpolicy -->
 
-### `CreatePolicy` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L95" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `CreatePolicy` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L95" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#createpolicy}
 
 ```luau
 type CreatePolicy = "error" | "rename"
@@ -34,11 +34,11 @@ How name collisions resolve during creation.
 
 <!-- #region properties -->
 
-## Properties
+## Properties {#properties}
 
 <!-- #region blank -->
 
-### `blank` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L44" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `blank` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L44" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#blank}
 
 ```luau luaudocs-links=[[14,20,"/api/Widget#widget-1"]]
 Tagged.blank: Widget
@@ -51,7 +51,7 @@ from what `Widget.new` returns, resolved in Widget.luau's own scope.
 
 <!-- #region storage -->
 
-### `storage` <Badge type="info" text="Server" class="luaudocs-server" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L48" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `storage` <Badge type="info" text="Server" class="luaudocs-server" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L48" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#storage}
 
 ```luau luaudocs-links=[[16,24,"https://create.roblox.com/docs/reference/engine/classes/Instance"]]
 Tagged.storage: Instance?
@@ -64,7 +64,7 @@ badge and the optional type both come off that one expression, untagged.
 
 <!-- #region caps -->
 
-### `Caps` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L58" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Caps` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L58" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#caps}
 
 ```luau luaudocs-links=[[13,19,"/api/Tagged#limits"]]
 Tagged.Caps: Limits
@@ -77,7 +77,7 @@ became the section, so this one is typed as a link to it.
 
 <!-- #region widget -->
 
-### `Widget` [<Badge type="info" text="Module" />](/api/Widget){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Widget` [<Badge type="info" text="Module" />](/api/Widget){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#widget}
 
 ```luau luaudocs-links=[[15,21,"/api/Widget"]]
 Tagged.Widget: Widget
@@ -89,11 +89,11 @@ Tagged.Widget: Widget
 
 <!-- #region functions -->
 
-## Functions
+## Functions {#functions}
 
 <!-- #region create -->
 
-### `create` <Badge type="info" text="constructor" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L18-L20" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `create` <Badge type="info" text="constructor" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L18-L20" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#create}
 
 ```luau luaudocs-links=[[29,35,"/api/Widget#widget-1"]]
 Tagged.create(name: string): Widget
@@ -113,7 +113,7 @@ Creates a widget.
 
 <!-- #region save -->
 
-### `save` <Badge type="warning" text="Yields" /> <Badge type="info" text="Server" class="luaudocs-server" /> <Badge type="info" text="Plugin" class="luaudocs-plugin" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L27-L29" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `save` <Badge type="warning" text="Yields" /> <Badge type="info" text="Server" class="luaudocs-server" /> <Badge type="info" text="Plugin" class="luaudocs-plugin" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L27-L29" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#save}
 
 ```luau luaudocs-links=[[20,33,"/api/Widget#widget-1"]]
 Tagged.save(widget: Widget.Widget): boolean
@@ -131,7 +131,7 @@ Blocks until the widget is saved.
 
 <!-- #region flush -->
 
-### `flush` <Badge type="warning" text="Yields" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L32-L34" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `flush` <Badge type="warning" text="Yields" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L32-L34" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#flush}
 
 ```luau
 Tagged.flush()
@@ -143,7 +143,7 @@ Waits for the registry to settle: the Yields badge is detected, not tagged.
 
 <!-- #region mirror -->
 
-### `mirror` <Badge type="info" text="Server" class="luaudocs-server" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L38-L40" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `mirror` <Badge type="info" text="Server" class="luaudocs-server" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L38-L40" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#mirror}
 
 ```luau
 Tagged.mirror(remote: any)
@@ -155,7 +155,7 @@ The realm badge comes from the tag, not the body: the fire is incidental.
 
 <!-- #region make -->
 
-### `make` <Badge type="danger" text="Deprecated since v2" /> <Badge type="tip" text="since v0.9.0" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L70-L72" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `make` <Badge type="warning" text="Deprecated since v2" /> <Badge type="tip" text="since v0.9.0" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L70-L72" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#make}
 
 ::: warning DEPRECATED
 use [`Tagged.create`](/api/Tagged#create) instead
@@ -169,7 +169,7 @@ Tagged.make(name: string): Widget.Widget
 
 <!-- #region preview -->
 
-### `preview` <Badge type="danger" text="Deprecated" /> <Badge type="warning" text="Unreleased" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L82-L84" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `preview` <Badge type="warning" text="Deprecated" /> <Badge type="warning" text="Unreleased" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L82-L84" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#preview}
 
 ::: warning DEPRECATED
 This item is deprecated and may be removed in a future version.
@@ -183,13 +183,13 @@ Tagged.preview(): string
 
 <!-- #endregion functions -->
 
-## Limits <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L51-L54" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+## Limits <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L51-L54" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#limits}
 
 Hard caps, frozen: the prop below renders Read Only without a tag.
 
 <!-- #region maxwidgets -->
 
-### `maxWidgets` <Badge type="info" text="Read Only" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L53" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `maxWidgets` <Badge type="info" text="Read Only" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L53" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#maxwidgets}
 
 ```luau
 Tagged.Limits.maxWidgets: number
@@ -199,14 +199,14 @@ The registry stops accepting widgets past this.
 
 <!-- #endregion maxwidgets -->
 
-## Draft <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L63" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+## Draft <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L63" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#draft}
 
 An in-progress widget kept off the registry (factory pattern: the class
 never joins the module surface).
 
 <!-- #region discard -->
 
-### `discard` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L66" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `discard` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/init.luau#L66" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#discard}
 
 ```luau
 Draft:discard()

@@ -272,6 +272,36 @@ describe("buildDependencyLinks and external resolution", () => {
 			"https://dep.test/docs/api/client#response",
 		);
 	});
+
+	it("honors docmodel.options.includePrivate when computing dependency anchors (INV-15)", () => {
+		const privDep = parseDocModel(
+			JSON.stringify({
+				...JSON.parse(
+					modelJson([
+						testMod("src/init.luau", "Dep", {
+							types: [
+								testType("src/init.luau#type.foo", "foo", [["string"]], {
+									visibility: "private",
+									source: { file: "src/init.luau", line: 1 },
+								}),
+								testType("src/init.luau#type.Foo", "Foo", [["number"]], {
+									visibility: "public",
+									source: { file: "src/init.luau", line: 2 },
+								}),
+							],
+						}),
+					]),
+				),
+				options: { includePrivate: true },
+			}),
+		);
+		const links = buildDependencyLinks([
+			{ alias: "dep", url: "https://dep.test", model: privDep },
+		]);
+		expect(links.resolve({ alias: "dep", path: "", name: "Foo" })).toBe(
+			"https://dep.test/api/Dep#foo-1",
+		);
+	});
 });
 
 describe("loadDependencies", () => {

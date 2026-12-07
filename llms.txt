@@ -3,7 +3,7 @@
 
 > Documentation generator for Luau.
 
-This file indexes the project for coding agents reading a local copy of it, in the llms.txt format: its guides, then every module, type, and member its Luau source exposes. Links are relative to this file, and each API entry links the lines that declare it, directly below its doc comment.
+This file indexes the project for coding agents reading a local copy of it, in the llms.txt format: its guides, then every module, type, and member its Luau source exposes. Links are relative to this file.
 
 Keep it current: after changing the public surface, a doc comment, or a guide, run `npx luaudocs@latest llms` in this directory and commit the result. When nothing listed here changed, the command leaves the file as it is.
 
@@ -29,17 +29,17 @@ Keep it current: after changing the public surface, a doc comment, or a guide, r
 - [Flux](examples/Flux/init.luau): A tiny reactive state library.
 - [`Flux.State: State`](examples/Flux/State.luau): [Module]
 - [`Flux.Util: Util`](examples/Flux/Util/init.luau): [Module]
-- [`Flux.state<T>(initial: T?): State.State<T>`](examples/Flux/init.luau#L18-L20): Creates a state holding `initial`.
-- [`Flux.isState(value: any): boolean`](examples/Flux/State.luau#L20-L22): [from State] Reports whether `value` is a state.
+- [`Flux.state<T>(initial: T?): State.State<T>`](examples/Flux/init.luau): Creates a state holding `initial`.
+- [`Flux.isState`](examples/Flux/State.luau): [from State] Alias of `State.isState`.
 
 ## Flux.State
 
 - [State](examples/Flux/State.luau): A single reactive value, and the listeners watching it. Constructors: `Flux.state`, `State.new`.
-- [`type State<T>`](examples/Flux/State.luau#L6-L12): A value that notifies listeners whenever it changes.
-- [`State.new<T>(initial: T?): State<T>`](examples/Flux/State.luau#L15-L17): Creates a state holding `initial`.
-- [`State.isState(value: any): boolean`](examples/Flux/State.luau#L20-L22): Reports whether `value` is a state.
-- [`State:Connect(callback: (any) -> ()): () -> ()`](examples/Flux/State.luau#L29-L37): Runs `callback` whenever the value changes.
-- [`State:Destroy()`](examples/Flux/State.luau#L44-L46): [Deprecated since 2.0: states are collected once nothing references them] Drops every listener and releases the state.
+- [`type State<T>`](examples/Flux/State.luau): A value that notifies listeners whenever it changes.
+- [`State.new<T>(initial: T?): State<T>`](examples/Flux/State.luau): Creates a state holding `initial`.
+- [`State.isState(value: any): boolean`](examples/Flux/State.luau): Reports whether `value` is a state.
+- [`State:Connect(callback: (any) -> ()): () -> ()`](examples/Flux/State.luau): Runs `callback` whenever the value changes.
+- [`State:Destroy()`](examples/Flux/State.luau): [Deprecated since 2.0: states are collected once nothing references them] Drops every listener and releases the state.
 
 ## Flux.Util
 
@@ -49,10 +49,10 @@ Keep it current: after changing the public surface, a doc comment, or a guide, r
 ## Flux.Util.Queue
 
 - [Queue](examples/Flux/Util/Queue.luau): A queue that yields on `pop` until something is available. Constructors: `Queue.new`.
-- [`type Queue<T>`](examples/Flux/Util/Queue.luau#L6-L11): A first-in, first-out queue.
-- [`Queue.new<T>(): Queue<T>`](examples/Flux/Util/Queue.luau#L14-L16): Creates an empty queue.
-- [`Queue:push(item: any)`](examples/Flux/Util/Queue.luau#L23-L25): [since 1.1.0] Adds `item` to the back of the queue.
-- [`Queue:pop(): any`](examples/Flux/Util/Queue.luau#L28-L33): [Yields] Removes the front item and returns it, waiting when the queue is empty.
+- [`type Queue<T>`](examples/Flux/Util/Queue.luau): A first-in, first-out queue.
+- [`Queue.new<T>(): Queue<T>`](examples/Flux/Util/Queue.luau): Creates an empty queue.
+- [`Queue:push(item: any)`](examples/Flux/Util/Queue.luau): [since 1.1.0] Adds `item` to the back of the queue.
+- [`Queue:pop(): any`](examples/Flux/Util/Queue.luau): [Yields] Removes the front item and returns it, waiting when the queue is empty.
 
 ## Optional
 

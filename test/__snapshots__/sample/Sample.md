@@ -9,18 +9,18 @@ lastUpdated: false
 
 <!-- #region sample -->
 
-# Sample <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+# Sample <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#sample}
 
 A small sample library, written to exercise the renderer: every construct
 below is one the doc-model diff or a page snapshot pins.
 
 <!-- #region types -->
 
-## Types
+## Types {#types}
 
 <!-- #region action -->
 
-### `Action` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L39-L41" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Action` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L39-L41" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#action}
 
 ```luau
 type Action = {
@@ -34,11 +34,11 @@ type Action = {
 
 <!-- #region properties -->
 
-## Properties
+## Properties {#properties}
 
 <!-- #region clean -->
 
-### `Clean` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L12" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Clean` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L12" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#clean}
 
 ```luau luaudocs-links=[[14,25,"/api/Type#symbol"]]
 Sample.Clean: Type.Symbol
@@ -50,7 +50,7 @@ A symbol marking cleanup entries passed to [`Sample.edit`](/api/Sample#edit)
 
 <!-- #region color -->
 
-### `Color` [<Badge type="info" text="Module" />](/api/Color){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Color` [<Badge type="info" text="Module" />](/api/Color){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#color}
 
 ```luau luaudocs-links=[[14,19,"/api/Color"]]
 Sample.Color: Color
@@ -60,7 +60,7 @@ Sample.Color: Color
 
 <!-- #region interpolate -->
 
-### `Interpolate` [<Badge type="info" text="Module" />](/api/Interpolate){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Interpolate.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Interpolate` [<Badge type="info" text="Module" />](/api/Interpolate){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Interpolate.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#interpolate}
 
 ```luau luaudocs-links=[[20,31,"/api/Interpolate"]]
 Sample.Interpolate: Interpolate
@@ -70,7 +70,7 @@ Sample.Interpolate: Interpolate
 
 <!-- #region query -->
 
-### `Query` [<Badge type="info" text="Module" />](/api/Query){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Query.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Query` [<Badge type="info" text="Module" />](/api/Query){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Query.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#query}
 
 ```luau luaudocs-links=[[14,19,"/api/Query"]]
 Sample.Query: Query
@@ -82,7 +82,7 @@ Sample.Query: Query
 
 <!-- #region state -->
 
-### `State` [<Badge type="info" text="Module" />](/api/State){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `State` [<Badge type="info" text="Module" />](/api/State){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#state}
 
 ```luau luaudocs-links=[[14,19,"/api/State"]]
 Sample.State: State
@@ -92,7 +92,7 @@ Sample.State: State
 
 <!-- #region type -->
 
-### `Type` [<Badge type="info" text="Module" />](/api/Type){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Type` [<Badge type="info" text="Module" />](/api/Type){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#type}
 
 ```luau luaudocs-links=[[13,17,"/api/Type"]]
 Sample.Type: Type
@@ -102,7 +102,7 @@ Sample.Type: Type
 
 <!-- #region linear -->
 
-### `Linear` [<Badge type="info" text="from Color" />](/api/Color#linear){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L27" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Linear` [<Badge type="info" text="from Color" />](/api/Color#linear){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L27" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#linear}
 
 ```luau luaudocs-links=[[15,21,"/api/Color#linear"]]
 Sample.Linear: Linear
@@ -116,11 +116,11 @@ The linear-light helpers, lifted out of [`Color`](/api/Color)
 
 <!-- #region functions -->
 
-## Functions
+## Functions {#functions}
 
 <!-- #region deferupdates -->
 
-### `deferUpdates` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L33-L35" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `deferUpdates` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L33-L35" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#deferupdates}
 
 ```luau
 Sample.deferUpdates(value: boolean?)
@@ -132,7 +132,7 @@ Sets the deferred-update behaviour, defaults to false
 
 <!-- #region action-1 -->
 
-### `action` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L46-L48" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `action` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L46-L48" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#action-1}
 
 ```luau luaudocs-links=[[41,47,"/api/Sample#action"]]
 Sample.action(callback: (string) -> ()): Action
@@ -144,7 +144,7 @@ Creates an action that runs logic against a named target
 
 <!-- #region compute -->
 
-### `compute` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L51-L55" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `compute` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L51-L55" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#compute}
 
 ```luau luaudocs-links=[[41,52,"/api/State#state-1"]]
 Sample.compute<T>(computation: () -> T): State.State<T>
@@ -156,7 +156,7 @@ Creates a computed state that tracks its dependencies automatically
 
 <!-- #region state-1 -->
 
-### `state` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L58-L66" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `state` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L58-L66" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#state-1}
 
 ```luau luaudocs-links=[[35,46,"/api/State#state-1"]]
 Sample.state<T>(initialValue: T?): State.State<T>
@@ -168,7 +168,7 @@ Creates a new state holding an initial value
 
 <!-- #region edit -->
 
-### `edit` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L69-L74" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `edit` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L69-L74" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#edit}
 
 ```luau luaudocs-links=[[38,47,"/api/Type#dict"]]
 Sample.edit<T>(target: T, properties: Type.Dict<any>): T
@@ -180,7 +180,7 @@ Applies a table of properties to an existing target
 
 <!-- #region new -->
 
-### `new` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L77-L83" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `new` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/init.luau#L77-L83" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#new}
 
 ```luau luaudocs-links=[[32,41,"/api/Type#dict"]]
 Sample.new(className: string): (Type.Dict<any>) -> string
@@ -192,7 +192,7 @@ Creates a target of the given class and applies a table of properties to it
 
 <!-- #region isstate -->
 
-### `isState` [<Badge type="info" text="from State" />](/api/State#isstate){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L7-L9" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `isState` [<Badge type="info" text="from State" />](/api/State#isstate){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L7-L9" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#isstate}
 
 ```luau
 Sample.isState(object: any): boolean
@@ -204,7 +204,7 @@ Checks whether an object is a state
 
 <!-- #region raw -->
 
-### `raw` [<Badge type="info" text="from State" />](/api/State#raw){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L12-L14" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `raw` [<Badge type="info" text="from State" />](/api/State#raw){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/State.luau#L12-L14" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#raw}
 
 ```luau
 Sample.raw<T>(object: T): any
@@ -216,7 +216,7 @@ Gets the raw value of a state, or the input itself when it is not a state
 
 <!-- #region fromgamma -->
 
-### `fromGamma` [<Badge type="info" text="from Color" />](/api/Color#fromgamma){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L4-L6" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `fromGamma` [<Badge type="info" text="from Color" />](/api/Color#fromgamma){.badge-link .ignore-header} <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Color.luau#L4-L6" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#fromgamma}
 
 ```luau
 Sample.fromGamma(channel: number): number

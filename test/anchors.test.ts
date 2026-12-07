@@ -132,11 +132,11 @@ describe("anchor collision and prediction rules", () => {
 		["ATX heading after self-closing component", '<Badge text="x" />\n## Connect', "connect-1"],
 		["heading in bullet list item", "- ## Connect", "connect-1"],
 		["heading in ordered list item", "1. ## Connect", "connect-1"],
-		["heading swallowed by inline tag html block", "<b>\n## Connect\n\nx", "connect"],
+		["heading swallowed by inline tag html block", "<b>\n## Connect\n\nx", "connect-1"],
 		[
 			"heading swallowed by component html block",
 			"<Widget>\n## Connect\n\n</Widget>",
-			"connect",
+			"connect-1",
 		],
 		[
 			"heading inside <Frame> unlisted by installMarkupRule",
@@ -199,5 +199,21 @@ describe("anchor collision and prediction rules", () => {
 		expect(ids).toEqual(
 			expect.arrayContaining(["details", "details-1", "migrate", "migrate-1"]),
 		);
+	});
+
+	it("keeps unknown colon shortcodes in lockstep via explicit {#id} anchors (INV-06)", () => {
+		const emitted = emitDocsFromJson(
+			modelJson([
+				testMod("src/init.luau", "Mini", {
+					doc: "Intro.\n\n## State:foo:bar\n\nBody.",
+					members: [fn("Statebar")],
+				}),
+			]),
+			testConfig(),
+		);
+		const html = render(emitted.pages.get("Mini.md")!, "/api/Mini.md");
+		const ids = mintedIds(html);
+		const predicted = emitted.pageModels[0]!.anchors["src/init.luau#fn.Mini.Statebar"];
+		expect(ids).toContain(predicted);
 	});
 });

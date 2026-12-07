@@ -288,6 +288,17 @@ describe("frames", () => {
 		expect(html).not.toMatch(/<h[1-6][^>]*\sid=/);
 	});
 
+	it("strips explicit {#id} attributes from framed headings while keeping non-id attrs", () => {
+		const { html } = renderFrame(
+			'<Frame label="Out">\n\n### `new` {#new}\n\n### `Connect` {#connect .custom-cls}\n\n</Frame>',
+		);
+		expect(html).toContain("<h3><code>new</code></h3>");
+		expect(html).toContain('<h3 class="custom-cls"><code>Connect</code></h3>');
+		expect(html).not.toMatch(/<h[1-6][^>]*\sid=/);
+		expect(html).not.toContain("{#new}");
+		expect(html).not.toContain("{#connect");
+	});
+
 	it("renders a framed heading's code span through VitePress's inline pipeline", () => {
 		const { html } = renderFrame(
 			'<Frame label="Out">\n\n### `state` <Badge text="new" />\n\n</Frame>',

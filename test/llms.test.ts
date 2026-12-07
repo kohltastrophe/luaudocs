@@ -276,13 +276,13 @@ describe("the checkout's llms.txt", () => {
 			"- [Errors](docs/guide/reference/errors.md)",
 			"\n## Sample.State\n",
 			"- [State](src/State.luau): Constructors: `Sample.compute`, `Sample.state`.",
-			"- [`State:Connect(callback: Type.Function): Type.Function`](src/State.luau#L44-L49): Adds a hook",
+			"- [`State:Connect(callback: Type.Function): Type.Function`](src/State.luau): Adds a hook",
 			"- [`Sample.State: State`](src/State.luau): [Module]",
-			"- [`Sample.isState(object: any): boolean`](src/State.luau#L7-L9): [from State] Checks whether",
+			"- [`Sample.isState`](src/State.luau): [from State] Alias of `State.isState`.",
 			"- [`type Stateful<T> = T | State<T>`]",
-			"- [`type StateData<T>`](src/State.luau#L16-L23)\n",
-			"- [`Color.Linear.fromGamma(channel: number): number`](src/Color.luau#L4-L6)",
-			"(src/Interpolate.luau#L3-L8)\n",
+			"- [`type StateData<T>`](src/State.luau)\n",
+			"- [`Color.Linear.fromGamma(channel: number): number`](src/Color.luau)",
+			"(src/Interpolate.luau)\n",
 			"## Optional\n\n- [Changelog](CHANGELOG.md): All notable changes to Demo.",
 		]) {
 			has(index, marker);
@@ -322,7 +322,7 @@ describe("the checkout's llms.txt", () => {
 
 		const nested = checkoutIndex(dir, undefined, join(dir, "agents", "api.txt"));
 		expect(nested).toContain("- [Getting Started](../docs/guide/getting-started.md)");
-		expect(nested).toContain("](../src/State.luau#L44-L49)");
+		expect(nested).toContain("](../src/State.luau)");
 		expect(nested).toContain("- [Changelog](../CHANGELOG.md)");
 		expect(nested).toContain("`npx luaudocs@latest llms .. --out api.txt`");
 		expect(checkoutIndex(dir, undefined, join(dir, "agents", LOCAL_LLMS_FILE))).toContain(
@@ -399,10 +399,23 @@ describe("the checkout's llms.txt", () => {
 				},
 			]),
 		);
-		expect(special).toContain('- [``Lib.quote: "`" | "\'"``](src/init.luau#L3)');
+		expect(special).toContain('- [``Lib.quote: "`" | "\'"``](src/init.luau)');
 		expect(special).toContain(
 			"\n## Tools\n\n- [Tools](vendor/Dev%20Tools/init.luau): Reached by nothing.",
 		);
+
+		// Decision 5: strip `/api/...` links in repo-local guide summaries & preserve code spans in firstSentence.
+		const localCleaned = checkoutIndex(
+			project({
+				"docs/guide/intro.md":
+					"# Intro\n\nUse [`Flux`](/api/Flux) with `a. b` today. Second sentence.\n",
+			}),
+			modelJson([]),
+		);
+		expect(localCleaned).toContain(
+			"- [Intro](docs/guide/intro.md): Use `Flux` with `a. b` today.",
+		);
+		expect(localCleaned).not.toContain("/api/Flux");
 	});
 });
 
@@ -440,7 +453,7 @@ describe("luaudocs llms CLI runner", () => {
 		const outDir = project();
 		const target = join(outDir, "agents", "api.txt");
 		expect(await run(outDir, { target })).toEqual({ status: "written" });
-		expect(readFileSync(target, "utf8")).toContain("](../src/State.luau#L");
+		expect(readFileSync(target, "utf8")).toContain("](../src/State.luau)");
 		expect(existsSync(join(outDir, LOCAL_LLMS_FILE))).toBe(false);
 
 		const handWritten = project({ [LOCAL_LLMS_FILE]: "# Mine\n\n> Hand-written.\n" });
@@ -497,5 +510,6 @@ describe("luaudocs llms CLI runner", () => {
 		const full = readFileSync(join(context.docsDir, "public", "llms-full.txt"), "utf8");
 		expect(full).toContain("Returns Map<string, Array<number>> and keeps `\\<raw\\>` intact.");
 		expect(full).not.toContain("Map\\<");
+		expect(full).not.toContain("{#gen}");
 	});
 });

@@ -9,7 +9,7 @@ lastUpdated: false
 
 <!-- #region type -->
 
-# Type <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+# Type <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#type}
 
 Shared aliases, and the only module that names Roblox classes: the `New<>`
 arms below are what `linkRobloxTypes` resolves against, so engine linking is
@@ -17,11 +17,11 @@ covered in one place instead of leaking into every other fixture module.
 
 <!-- #region types -->
 
-## Types
+## Types {#types}
 
 <!-- #region function -->
 
-### `Function` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L5" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Function` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L5" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#function}
 
 ```luau
 type Function = (...any) -> ...any
@@ -31,7 +31,7 @@ type Function = (...any) -> ...any
 
 <!-- #region dict -->
 
-### `Dict` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L6" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Dict` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L6" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#dict}
 
 ```luau
 type Dict<T> = { [T]: any }
@@ -41,7 +41,7 @@ type Dict<T> = { [T]: any }
 
 <!-- #region set -->
 
-### `Set` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L7" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Set` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L7" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#set}
 
 ```luau
 type Set<T> = { [T]: boolean }
@@ -51,7 +51,7 @@ type Set<T> = { [T]: boolean }
 
 <!-- #region symbol -->
 
-### `Symbol` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L8" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Symbol` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L8" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#symbol}
 
 ```luau
 type Symbol = { type: "Symbol" }
@@ -61,7 +61,7 @@ type Symbol = { type: "Symbol" }
 
 <!-- #region new -->
 
-### `New` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L11" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `New` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L11" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#new}
 
 ```luau luaudocs-links=[[43,47,"/api/Type#dict"]]
 type New<Name, Class> = (Name) -> (Class & Dict<any>) -> Class
@@ -73,7 +73,7 @@ Maps a class name to a constructor for that class.
 
 <!-- #region constructor -->
 
-### `Constructor` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L15" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Constructor` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Type.luau#L15" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#constructor}
 
 ```luau luaudocs-links=[[19,22,"/api/Type#new"],[32,37,"https://create.roblox.com/docs/reference/engine/classes/Frame"],[41,44,"/api/Type#new"],[53,61,"https://create.roblox.com/docs/reference/engine/classes/Instance"]]
 type Constructor = New<"Frame", Frame> & New<string, Instance>

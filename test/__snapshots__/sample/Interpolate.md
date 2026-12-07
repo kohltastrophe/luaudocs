@@ -9,18 +9,18 @@ lastUpdated: false
 
 <!-- #region interpolate -->
 
-# Interpolate <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Interpolate.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+# Interpolate <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Interpolate.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#interpolate}
 
 Blends two values, falling back to a hard switch at the midpoint. The module
 *is* this function, so its page has no members.
 
 <!-- #region functions -->
 
-## Functions
+## Functions {#functions}
 
 <!-- #region interpolate-1 -->
 
-### `Interpolate` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Interpolate.luau#L3-L8" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Interpolate` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Interpolate.luau#L3-L8" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#interpolate-1}
 
 ```luau
 Interpolate(a: any, b: any, t: number): any

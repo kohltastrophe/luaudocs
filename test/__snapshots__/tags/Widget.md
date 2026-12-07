@@ -9,7 +9,7 @@ lastUpdated: false
 
 <!-- #region widget -->
 
-# Widget <Badge type="info" text="ui" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+# Widget <Badge type="info" text="ui" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#widget}
 
 A stateful widget.
 
@@ -38,11 +38,11 @@ local widget = Widget.new("")
 
 <!-- #region types -->
 
-## Types
+## Types {#types}
 
 <!-- #region widget-1 -->
 
-### `Widget` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L31" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Widget` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L31" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#widget-1}
 
 ```luau
 type Widget = typeof(setmetatable({} :: { name: string }, Widget))
@@ -52,7 +52,7 @@ type Widget = typeof(setmetatable({} :: { name: string }, Widget))
 
 <!-- #region widgetbase -->
 
-### `WidgetBase` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L100" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `WidgetBase` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L100" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#widgetbase}
 
 ```luau
 type WidgetBase = { id: number }
@@ -62,7 +62,7 @@ type WidgetBase = { id: number }
 
 <!-- #region renameoptions -->
 
-### `RenameOptions` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L104-L109" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `RenameOptions` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L104-L109" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#renameoptions}
 
 ```luau luaudocs-links=[[68,74,"/api/Widget#widget-1"]]
 type RenameOptions = {
@@ -80,7 +80,7 @@ Options controlling a rename.
 
 <!-- #region snapshot -->
 
-### `Snapshot` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L114-L117" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Snapshot` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L114-L117" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#snapshot}
 
 ```luau luaudocs-links=[[16,26,"/api/Widget#widgetbase"]]
 type Snapshot = WidgetBase & {
@@ -97,7 +97,7 @@ A widget snapshot: base identity plus capture state.
 
 <!-- #region manifest -->
 
-### `Manifest` <Badge type="info" text="interface" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L128" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Manifest` <Badge type="info" text="interface" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L128" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#manifest}
 
 ```luau luaudocs-links=[[55,61,"/api/Widget#widget-1"]]
 type Manifest = {
@@ -111,7 +111,7 @@ type Manifest = {
 
 <!-- #region widen -->
 
-### `Widen` <Badge type="info" text="type function" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L131-L133" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Widen` <Badge type="info" text="type function" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L131-L133" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#widen}
 
 ```luau
 type function Widen(ty: type)
@@ -123,7 +123,7 @@ Widens a widget type to its base shape.
 
 <!-- #region phase -->
 
-### `Phase` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L136-L139" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `Phase` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L136-L139" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#phase}
 
 ```luau
 type Phase = "idle"
@@ -137,7 +137,7 @@ The widget's lifecycle phase.
 
 <!-- #region widgetoptions -->
 
-### `WidgetOptions` <Badge type="info" text="interface" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L33-L35" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `WidgetOptions` <Badge type="info" text="interface" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L33-L35" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#widgetoptions}
 
 ```luau
 type WidgetOptions = {
@@ -152,7 +152,7 @@ type WidgetOptions = {
 
 <!-- #region themename -->
 
-### `ThemeName` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/extra.luau#L31-L32" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `ThemeName` <Badge type="info" text="type" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/extra.luau#L31-L32" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#themename}
 
 ```luau
 type ThemeName = string
@@ -166,11 +166,11 @@ a theme identifier
 
 <!-- #region properties -->
 
-## Properties
+## Properties {#properties}
 
 <!-- #region version -->
 
-### `version` <Badge type="info" text="Read Only" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L46" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `version` <Badge type="info" text="Read Only" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L46" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#version}
 
 ```luau
 Widget.version: string
@@ -182,7 +182,7 @@ The semantic version of the widget system.
 
 <!-- #region slots -->
 
-### `slots` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L50" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `slots` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L50" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#slots}
 
 ```luau
 Widget.slots: { string }
@@ -194,7 +194,7 @@ Named render slots; Widget.luau spells the value, this spells the type.
 
 <!-- #region theme -->
 
-### `theme` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/extra.luau#L10-L12" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `theme` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/extra.luau#L10-L12" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#theme}
 
 ```luau
 Widget.theme: string
@@ -206,7 +206,7 @@ Active theme name.
 
 <!-- #region owner -->
 
-### `owner` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/extra.luau#L14-L16" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `owner` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/extra.luau#L14-L16" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#owner}
 
 ```luau
 Widget.owner: Tagged
@@ -220,11 +220,11 @@ Owning registry; this file binds no `Tagged`, so the ref stays plain.
 
 <!-- #region functions -->
 
-## Functions
+## Functions {#functions}
 
 <!-- #region new -->
 
-### `new` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L54-L56" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `new` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L54-L56" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#new}
 
 ```luau luaudocs-links=[[26,32,"/api/Widget#widget-1"]]
 Widget.new(name: string): Widget
@@ -240,7 +240,7 @@ Makes a widget.
 
 <!-- #region load -->
 
-### `load` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L60-L62" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `load` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L60-L62" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#load}
 
 ```luau luaudocs-links=[[27,34,"https://eryn.io/roblox-lua-promise/lib/"]]
 Widget.load(name: string): Promise
@@ -256,7 +256,7 @@ Loads a widget asynchronously.
 
 <!-- #region persist -->
 
-### `persist` <Badge type="info" text="storage" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/extra.luau#L37-L39" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `persist` <Badge type="info" text="storage" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/extra.luau#L37-L39" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#persist}
 
 ```luau
 Widget.persist(widget: any): boolean
@@ -268,7 +268,7 @@ Writes the widget to storage.
 
 <!-- #region describe -->
 
-### `describe` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/extra.luau#L22-L25" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `describe` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/extra.luau#L22-L25" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#describe}
 
 ```luau luaudocs-links=[[24,30,"/api/Widget"]]
 Widget.describe(widget: Widget): string
@@ -288,11 +288,11 @@ Widget.describe(widget: Widget): string
 
 <!-- #region methods -->
 
-## Methods
+## Methods {#methods}
 
 <!-- #region rename -->
 
-### `rename` <Badge type="info" text="Client" class="luaudocs-client" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L66-L68" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `rename` <Badge type="info" text="Client" class="luaudocs-client" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L66-L68" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#rename}
 
 ```luau
 Widget:rename(name: string)
@@ -304,7 +304,7 @@ Renames the widget.
 
 <!-- #region activate -->
 
-### `activate` <Badge type="info" text="Client" class="luaudocs-client" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L71-L73" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `activate` <Badge type="info" text="Client" class="luaudocs-client" /> <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L71-L73" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#activate}
 
 ```luau
 Widget:activate()
@@ -316,7 +316,7 @@ Fires the widget's activation: the Client badge is detected, not tagged.
 
 <!-- #region reskin -->
 
-### `reskin` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L78-L83" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `reskin` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L78-L83" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#reskin}
 
 ```luau
 Widget:reskin(skin: string, scale: number): boolean
@@ -334,7 +334,7 @@ tag outranks one.
 
 <!-- #region capture -->
 
-### `capture` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L89-L91" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `capture` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L89-L91" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#capture}
 
 ```luau
 Widget:capture(): Internal
@@ -346,7 +346,7 @@ Captures internal state.
 
 <!-- #region refresh -->
 
-### `refresh` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/extra.luau#L27-L29" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `refresh` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/extra.luau#L27-L29" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#refresh}
 
 ```luau
 Widget:refresh(force: boolean)
@@ -360,13 +360,13 @@ Widget:refresh(force: boolean)
 
 <!-- #endregion methods -->
 
-## Widget.Skin <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L37-L38" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+## Widget.Skin <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L37-L38" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#widget-skin}
 
 Visual skin applied to a widget (the dotted name stays whole).
 
 <!-- #region border -->
 
-### `border` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L40-L42" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `border` <a class="source-link ignore-header" href="https://github.com/example/tagged/blob/main/src/Widget.luau#L40-L42" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#border}
 
 ```luau
 Widget.Skin.border: number

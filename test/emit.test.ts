@@ -104,7 +104,7 @@ describe("emitDocs on the Sample fixture", () => {
 		has(signatureLinks(state).join("\n"), "/api/Type#function");
 
 		for (const marker of [
-			/### `Connect` <a class="source-link ignore-header" href="[^"]+"[^>]*><\/a>\n/,
+			/### `Connect` <a class="source-link ignore-header" href="[^"]+"[^>]*><\/a> \{#connect\}\n/,
 			/### `StateData` <Badge type="info" text="type" \/> <a class="source-link ignore-header" href="[^"]+"/,
 			"```luau luaudocs-links=[[",
 			"State:Connect(callback: Type.Function): Type.Function",
@@ -190,7 +190,7 @@ describe("emitDocs on the tag-torture fixture", () => {
 		expect(outline(tagsResult.sidebar)).toEqual(["Overview", "Tagged > Widget"]);
 
 		for (const marker of [
-			'<Badge type="danger" text="Deprecated since v2" />',
+			'<Badge type="warning" text="Deprecated since v2" />',
 			'<Badge type="warning" text="Unreleased" />',
 			'### `save` <Badge type="warning" text="Yields" />',
 			'<Badge type="info" text="Plugin" class="luaudocs-plugin" />',
@@ -669,11 +669,11 @@ describe("re-exports, passthroughs, and nested sections", () => {
 });
 
 describe("symbol table tiers, aliases, collisions, and formatting edge cases", () => {
-	it("drops ambiguous names in the same tier with a warning", () => {
-		const res = emitDocsFromJson(
+	it("resolves same-page symbols first and warns lazily only when prose hits an ambiguous name", () => {
+		const unused = emitDocsFromJson(
 			modelJson([
 				mod("src/a.luau", "Alpha", {
-					doc: "See [Config].",
+					doc: "See [Config] and [BasePart.CFrame].",
 					types: [ty("src/a.luau#type.Config", "Config", [["string"]])],
 				}),
 				mod("src/b.luau", "Beta", {
@@ -682,10 +682,30 @@ describe("symbol table tiers, aliases, collisions, and formatting edge cases", (
 			]),
 			testConfig(),
 		);
+		// Same-page `[Config]` resolves to Alpha's own Config without warning; `[BasePart.CFrame]` links to Roblox docs.
+		expect(unused.warnings).toEqual([]);
+		expect(unused.pages.get("Alpha.md")!).toContain("[`Config`](/api/Alpha#config)");
+		expect(unused.pages.get("Alpha.md")!).toContain(
+			"[`BasePart.CFrame`](https://create.roblox.com/docs/reference/engine/classes/BasePart#CFrame)",
+		);
+
+		// A third page referencing `[Config]` triggers the lazy ambiguity warning.
+		const res = emitDocsFromJson(
+			modelJson([
+				mod("src/a.luau", "Alpha", {
+					types: [ty("src/a.luau#type.Config", "Config", [["string"]])],
+				}),
+				mod("src/b.luau", "Beta", {
+					types: [ty("src/b.luau#type.Config", "Config", [["string"]])],
+				}),
+				mod("src/c.luau", "Gamma", { doc: "See [Config]." }),
+			]),
+			testConfig(),
+		);
 		expect(res.warnings).toContain(
 			"ambiguous reference name dropped from link table: Config (/api/Alpha#config vs /api/Beta#config)",
 		);
-		expect(res.pages.get("Alpha.md")!).not.toContain("](/api/");
+		expect(res.pages.get("Gamma.md")!).not.toContain("](/api/");
 	});
 
 	it("prioritizes value tiers, collapses generic/transitive pure aliases, and avoids nested section collisions with top-level pages", () => {
@@ -787,7 +807,18 @@ describe("symbol table tiers, aliases, collisions, and formatting edge cases", (
 			"page name collision: Widget (src/other/Widget.luau)",
 		);
 		expect(collided.pages.get("Widget-2.md")!).toContain('title: "Widget (Other)"');
-		expect(collided.pages.get("Widget-2.md")!).toContain("\n# Widget\n");
+		expect(collided.pages.get("Widget-2.md")!).toContain("\n# Widget {#widget}\n");
+
+		// Windows reserved device names (`CON`, `NUL`, `COM1`, `LPT9`) are safely prefixed (INV-04).
+		const winReserved = emitDocsFromJson(
+			modelJson([
+				mod("src/con.luau", "CON", { doc: "Console." }),
+				mod("src/nul.luau", "nul", { doc: "Null." }),
+				mod("src/com1.luau", "COM1", { doc: "Serial." }),
+			]),
+			testConfig(),
+		);
+		expect([...winReserved.pages.keys()].sort()).toEqual(["_COM1.md", "_CON.md", "_nul.md"]);
 
 		const encoded = emitDocsFromJson(
 			JSON.stringify({
@@ -1178,7 +1209,7 @@ describe("doc-model parse failures and signature-links runtime transformer", () 
 		expect(page).toContain("| `Err` | First line.<br><br>Second line with \\| and \\|. |");
 	});
 
-	it("flattens multi-paragraph field docs and recognizes nested generic pure alias re-spellings", () => {
+	it("flattens multi-paragraph field docs and distinguishes identity re-spellings from specializations", () => {
 		const out = emitDocsFromJson(
 			modelJson([
 				mod("src/Graph.luau", "Graph", {
@@ -1197,19 +1228,17 @@ describe("doc-model parse failures and signature-links runtime transformer", () 
 					],
 				}),
 				mod("src/Main.luau", "Main", {
-					doc: "See [State] and [Main.State].",
+					doc: "See [State], [Main.State], and [StringState].",
 					types: [
 						ty(
 							"src/Main.luau#type.State",
 							"State",
-							[
-								[
-									{ text: "Graph.State", id: "src/Graph.luau#type.State" },
-									"<Box<() -> ()>>",
-								],
-							],
+							[[{ text: "Graph.State", id: "src/Graph.luau#type.State" }, "<T>"]],
 							{ generics: [{ name: "T", isPack: false }] },
 						),
+						ty("src/Main.luau#type.StringState", "StringState", [
+							[{ text: "Graph.State", id: "src/Graph.luau#type.State" }, "<string>"],
+						]),
 					],
 				}),
 			]),
@@ -1219,6 +1248,54 @@ describe("doc-model parse failures and signature-links runtime transformer", () 
 		expect(out.warnings).toEqual([]);
 		expect(out.pages.get("Main.md")).toContain("[`State`](/api/Graph#state)");
 		expect(out.pages.get("Main.md")).toContain("[`Main.State`](/api/Main#state)");
+		expect(out.pages.get("Main.md")).toContain("[`StringState`](/api/Main#stringstate)");
+	});
+
+	it("escapes Vue {{ }} mustaches, unattached generics, and Array<input>, and rejects malformed DocModel elements (INV-02, INV-03, INV-24)", () => {
+		const out = emitDocsFromJson(
+			modelJson([
+				mod("src/init.luau", "Mod {{ [string]: number }}", {
+					doc: "Returns {{ [string]: number }} and accepts <Key>, <T>(x: T) -> T, or Array<input>.",
+				}),
+			]),
+			testConfig(),
+		);
+		const page = [...out.pages.values()][0]!;
+		expect(page).toContain("# Mod <span v-pre>{{</span>");
+		expect(page).toContain(
+			"Returns <span v-pre>{{</span> [string]: number }} and accepts \\<Key\\>, \\<T\\>(x: T) -> T, or Array\\<input\\>.",
+		);
+		expect(() =>
+			emitDocsFromJson(
+				JSON.stringify({
+					schemaVersion: 1,
+					project: { entryPoints: ["src/init.luau"] },
+					modules: [
+						{
+							id: "src/init.luau",
+							name: "Bad",
+							instancePath: ["Bad"],
+							source: { file: "src/init.luau", line: 1 },
+							classes: [],
+							types: [],
+							reexports: [],
+							members: [
+								{
+									id: "m1",
+									name: "f",
+									kind: "function",
+									visibility: "public",
+									tags: { custom: [] },
+									source: { file: "src/init.luau", line: 1 },
+								},
+							],
+						},
+					],
+					diagnostics: [],
+				}),
+				testConfig(),
+			),
+		).toThrow(/malformed modules array/);
 	});
 
 	it("renders .d.luau indexer properties and overloaded functions without link ambiguity warnings", () => {
@@ -1295,5 +1372,92 @@ describe("doc-model parse failures and signature-links runtime transformer", () 
 		expect(md).toContain('Vec["[unclosed"]: string');
 		expect(md).toContain("[`Vec.new`](/api/Vec#new)");
 		expect(md).toContain("[`Vec:Lerp`](/api/Vec#lerp)");
+	});
+
+	it("resolves inline symbol references inside type-field comments into fence links", () => {
+		const emitted = emitDocsFromJson(
+			modelJson([
+				testMod("src/State.luau", "State", {
+					classes: [
+						{
+							id: "src/State.luau#class.State",
+							name: "State",
+							tags: { custom: [] },
+							constructors: [],
+							members: [
+								testFn(
+									"src/State.luau#method.State.Connect",
+									"Connect",
+									"State:Connect",
+									["(callback: () -> ()): () -> ()"],
+									{ kind: "method" },
+								),
+							],
+							source: { file: "src/State.luau", line: 1 },
+						},
+					],
+					types: [
+						{
+							id: "src/State.luau#type.State",
+							name: "State",
+							visibility: "public",
+							exported: true,
+							kind: "alias",
+							generics: [],
+							definition: [
+								["{"],
+								["\tlisteners: { () -> () },"],
+								[
+									'\tprefix: "-- [State:Connect]", -- trailing ref [State:Connect], not `[State:Connect]`',
+								],
+								["}"],
+							],
+							fields: [
+								{
+									name: "listeners",
+									line: 2,
+									doc: "everything registered through [State:Connect], not `[State:Connect]` or [Missing]",
+								},
+								{
+									name: "prefix",
+									line: 3,
+									doc: "trailing ref [State:Connect], not `[State:Connect]`",
+									docInDisplay: true,
+								},
+							],
+							tags: { custom: [] },
+							source: { file: "src/State.luau", line: 1 },
+						},
+						{
+							id: "src/State.luau#type.StateFields",
+							name: "StateFields",
+							visibility: "public",
+							exported: true,
+							kind: "interface",
+							generics: [],
+							fields: [
+								{
+									name: "connect",
+									type: ["() -> ()"],
+									doc: "see **[State:Connect]**",
+								},
+							],
+							tags: { custom: [] },
+							source: { file: "src/State.luau", line: 10 },
+						},
+					],
+				}),
+			]),
+			testConfig(),
+		);
+		const page = emitted.pages.get("State.md")!;
+		expect(page).toContain(
+			"\t-- everything registered through State:Connect, not [State:Connect] or [Missing]",
+		);
+		expect(page).toContain(
+			'\tprefix: "-- [State:Connect]", -- trailing ref State:Connect, not [State:Connect]',
+		);
+		expect(page).toContain("    -- see State:Connect");
+		expect(signatureLinks(page).filter((l) => l === "/api/State#connect")).toHaveLength(3);
 	});
 });

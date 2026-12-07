@@ -9,17 +9,17 @@ lastUpdated: false
 
 <!-- #region query -->
 
-# Query <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Query.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+# Query <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Query.luau#L1" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#query}
 
 Tiny state-query helpers, documented in the plain block style.
 
 <!-- #region functions -->
 
-## Functions
+## Functions {#functions}
 
 <!-- #region countstates -->
 
-### `countStates` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Query.luau#L25" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `countStates` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Query.luau#L25" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#countstates}
 
 ```luau
 Query.countStates(objects: { any }): number
@@ -41,11 +41,11 @@ Counts how many of the given values are states.
 
 <!-- #region metamethods -->
 
-## Metamethods
+## Metamethods {#metamethods}
 
 <!-- #region call -->
 
-### `__call` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Query.luau#L34-L36" target="_blank" rel="noopener noreferrer" aria-label="View source"></a>
+### `__call` <a class="source-link ignore-header" href="https://github.com/example/Sample/blob/main/src/Query.luau#L34-L36" target="_blank" rel="noopener noreferrer" aria-label="View source"></a> {#call}
 
 ```luau
 Query.__call(self: any, objects: { any }): number
