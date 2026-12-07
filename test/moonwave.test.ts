@@ -135,4 +135,17 @@ describe("convertInfimaCss", () => {
 		expect(content).toContain("--ifm-color-primary-lightest: #456;");
 		expect(leftover).toEqual(["--ifm-color-primary-lightest"]);
 	});
+
+	it("handles JS regex literals and nested template expressions inside ESM blocks", () => {
+		const mdx = [
+			"export const re1 = /[/]/g;",
+			"export const re2 = /{/g;",
+			'export const re3 = /"/;',
+			"export const tpl = `a ${ { nested: `inner ${1 + 2}` } } b`;",
+			"",
+			"Prose after ESM survives.",
+		].join("\n");
+		const { content } = convertMdxPage(mdx);
+		expect(content.trim()).toBe("Prose after ESM survives.");
+	});
 });

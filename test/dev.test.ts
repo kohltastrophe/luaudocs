@@ -252,4 +252,34 @@ describe("runDev", () => {
 		expect(crashed?.message).toBe("vitepress dev crashed");
 		expect(mocks.watchers.every((w) => w.closed)).toBe(true);
 	});
+
+	it("watches .luaurc alias targets, nested projectFile, and local alias models (INV-23)", async () => {
+		vi.useFakeTimers();
+		const dir = tempDir();
+		seed(dir, {
+			"luaudocs.toml": [
+				'title = "Demo"',
+				"[source]",
+				'entries = ["src/api"]',
+				'projectFile = "config/docs.project.json"',
+				"[source.aliases.dep]",
+				'url = "https://dep.test"',
+				'model = "vendor/dep.json"',
+			].join("\n"),
+			".luaurc": '{ "aliases": { "shared": "./shared" } }\n',
+			"src/api/init.luau": "return {}\n",
+			"shared/Util.luau": "return {}\n",
+			"config/docs.project.json": '{ "name": "Demo", "tree": { "$path": "../src" } }\n',
+			"vendor/dep.json": modelJson([]),
+		});
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		const session = runDev({ startDir: dir });
+		await vi.advanceTimersByTimeAsync(10);
+		const watched = mocks.watchers.filter((w) => w.recursive).map((w) => w.dir);
+		expect(watched).toContain(join(dir, "src", "api"));
+		expect(watched).toContain(join(dir, "shared"));
+		expect(watched).toContain(join(dir, "config"));
+		expect(watched).toContain(join(dir, "vendor"));
+		await session;
+	});
 });

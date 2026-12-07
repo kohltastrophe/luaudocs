@@ -173,6 +173,17 @@ describe("validateConfig", () => {
 			{ tag: "script", attrs: { defer: "true", src: "/x.js" } },
 			{ tag: "script", content: "track()" },
 		]);
+
+		// `site.siteTitle = ""` normalizes to `false`, and `site.extraNav` validates nav items.
+		const extra = validateConfig({
+			title: "X",
+			site: {
+				siteTitle: "",
+				extraNav: [{ text: "Playground", link: "/playground" }],
+			},
+		});
+		expect(extra.site.siteTitle).toBe(false);
+		expect(extra.site.extraNav).toEqual([{ text: "Playground", link: "/playground" }]);
 	});
 
 	it("merges and validates [source] aliases over built-in runtimes", () => {
