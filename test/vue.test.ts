@@ -8,17 +8,21 @@
 import MarkdownIt from "markdown-it";
 import { createHighlighter } from "shiki";
 import { createMarkdownRenderer } from "vitepress";
+import { createSSRApp, defineComponent, h, inject, ref } from "vue";
 import { compileTemplate } from "vue/compiler-sfc";
+import { renderToString } from "vue/server-renderer";
 import { beforeAll, describe, expect, it } from "vitest";
 import { emitDocsFromJson } from "../src/render";
 import { stripFrontmatter } from "../src/markdown";
 import { codeIcons } from "../templates/runtime/icons";
 import { inlineHighlightPlugin } from "../templates/runtime/inline-highlight";
 import {
+	createLuauDocsLayout,
 	createScrollSync,
 	createTreeControls,
 	runAppearanceTransition,
 	scrollActiveIntoView,
+	type AppearanceClickEvent,
 	type MutationObserverLike,
 	type ScrollContainerLike,
 	type ScrollItemLike,
@@ -27,7 +31,7 @@ import {
 } from "../templates/runtime/layout";
 import { installMarkupRule } from "../templates/runtime/markup";
 import { rewriteSearchIndexCache, searchIndexCachePlugin } from "../templates/runtime/search-cache";
-import { relayLinks } from "../templates/runtime/signature-links";
+import { parseLinks, relayLinks } from "../templates/runtime/signature-links";
 import { whitespacePlugin } from "../templates/runtime/whitespace";
 import { makeTempDirFactory, modelJson, testConfig, testFn, testMod } from "./helpers";
 
@@ -260,7 +264,7 @@ describe("inlineHighlightPlugin with Shiki", () => {
 		}));
 	});
 
-	it("highlights {luau} spans, falls back on unloaded {lua} or unannotated spans, and preserves token attrs", () => {
+	it("highlights {luau} spans, falls back on unloaded {lua} or unannotated spans, and preserves token attrs", async () => {
 		const luauHtml = md.render("Call `local x = 1`{luau} now.");
 		expect(luauHtml).toContain('<code class="shiki-inline" v-pre>');
 		expect(luauHtml).toContain("--shiki-light:");
@@ -284,6 +288,44 @@ describe("inlineHighlightPlugin with Shiki", () => {
 		expect(brokenMd.render("Safe `local x = 1`{luau}.")).toContain(
 			'<code v-pre="">local x = 1</code>.',
 		);
+
+		// Empty class attribute, non-empty v-pre value, and out-of-range fallback index.
+		const edgeMd = new MarkdownIt();
+		delete edgeMd.renderer.rules.code_inline;
+		edgeMd.core.ruler.after("inline", "test_edge_attrs", (state) => {
+			for (const block of state.tokens) {
+				for (const tok of block.children ?? []) {
+					if (tok.type === "code_inline") {
+						tok.attrSet("class", "");
+						tok.attrSet("v-pre", "1");
+					}
+				}
+			}
+		});
+		const hl = await createHighlighter({
+			themes: ["github-light", "github-dark"],
+			langs: ["luau"],
+		});
+		inlineHighlightPlugin(edgeMd, () => hl);
+		expect(edgeMd.render("`local a = 1`{luau}")).toContain('class="shiki-inline"');
+		expect(edgeMd.render("`local a = 1`{luau}")).toContain('v-pre="1"');
+		expect(edgeMd.renderer.rules.code_inline!([], 0, edgeMd.options, {}, edgeMd.renderer)).toBe(
+			"",
+		);
+	});
+
+	it("ignores non-array payloads and propagates non-SyntaxError failures in parseLinks", () => {
+		expect(parseLinks("luaudocs-links={}")).toBeUndefined();
+		expect(parseLinks("luaudocs-links=not-json")).toBeUndefined();
+		const origParse = JSON.parse;
+		JSON.parse = () => {
+			throw new TypeError("boom");
+		};
+		try {
+			expect(() => parseLinks("luaudocs-links=[]")).toThrow(TypeError);
+		} finally {
+			JSON.parse = origParse;
+		}
 	});
 });
 
@@ -394,6 +436,62 @@ describe("runAppearanceTransition", () => {
 			),
 		).resolves.toBeUndefined();
 		expect(dark).toBe(true);
+	});
+
+	it("ignores InvalidStateError and rethrows unexpected transition errors", async () => {
+		const invalidState = Object.assign(new Error("invalid"), { name: "InvalidStateError" });
+		const hostFor = (err: unknown) => ({
+			document: {
+				startViewTransition: (cb: () => void | Promise<void>) => {
+					void cb();
+					return { ready: Promise.reject(err) };
+				},
+			},
+			window: {
+				innerWidth: 800,
+				innerHeight: 600,
+				matchMedia: () => ({ matches: false }),
+			},
+		});
+		await expect(
+			runAppearanceTransition(() => {}, { clientX: 10, clientY: 10 }, hostFor(invalidState)),
+		).resolves.toBeUndefined();
+		await expect(
+			runAppearanceTransition(
+				() => {},
+				{ clientX: 10, clientY: 10 },
+				hostFor(new Error("unexpected")),
+			),
+		).rejects.toThrow("unexpected");
+		await expect(
+			runAppearanceTransition(
+				() => {},
+				{ clientX: 10, clientY: 10 },
+				hostFor("string-error"),
+			),
+		).rejects.toBe("string-error");
+	});
+
+	it("provides toggle-appearance via createLuauDocsLayout and falls back to defaultHost", async () => {
+		const isDark = ref(false);
+		let capturedToggle: ((e?: AppearanceClickEvent) => Promise<void>) | undefined;
+		const BaseLayout = defineComponent({
+			setup(_props, { slots }) {
+				capturedToggle =
+					inject<(e?: AppearanceClickEvent) => Promise<void>>("toggle-appearance");
+				return () => h("div", { class: "base" }, slots.default?.());
+			},
+		});
+		const Layout = createLuauDocsLayout(BaseLayout, () => ({ isDark }));
+		const html = await renderToString(
+			createSSRApp({
+				render: () => h(Layout, null, { default: () => h("span", "slot-body") }),
+			}),
+		);
+		expect(html).toContain('<div class="base"><span>slot-body</span></div>');
+		expect(capturedToggle).toBeTypeOf("function");
+		await capturedToggle!({ clientX: 10, clientY: 10 });
+		expect(isDark.value).toBe(true);
 	});
 });
 

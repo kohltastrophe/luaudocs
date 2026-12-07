@@ -172,6 +172,17 @@ describe("cli", () => {
 		expect(JSON.parse(readFileSync(modelOut, "utf8")).schemaVersion).toBe(1);
 		expect(mocks.spawnVitepress).not.toHaveBeenCalled();
 
+		// Extraction errors fail with exit 1 and skip VitePress.
+		mocks.runBuild.mockResolvedValueOnce({
+			model: SAMPLE_MODEL,
+			result: { pages: new Map() },
+			counts: { errors: 2, warnings: 0 },
+			summary: { written: 0, deleted: 0, unchanged: 0 },
+		});
+		const errFail = await invokeCli("build", dir);
+		expect(errFail.exitCode).toBe(1);
+		expect(errFail.errors).toContain("2 extraction error(s); VitePress build skipped");
+
 		// `--strict` with warnings fails with exit 1 and skips VitePress.
 		mocks.runBuild.mockResolvedValueOnce({
 			model: SAMPLE_MODEL,

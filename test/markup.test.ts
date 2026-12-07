@@ -7,6 +7,7 @@
  * tag-torture describe in test/emit.test.ts holds that side), and where a
  * trail's segments come from is test/site.test.ts's.
  */
+import MarkdownIt from "markdown-it";
 import { createMarkdownRenderer } from "vitepress";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
@@ -387,6 +388,31 @@ describe("CommonMark fences, codeSpan, and isSafeHref", () => {
 		// closing fence must use at least as many characters and carry no trailing text
 		const parts = splitFences("````md\n```\n``` trailing\n````\nafter\n");
 		expect(parts).toEqual(["", "````md\n```\n``` trailing\n````\n", "after\n"]);
+		// blockquoted fences stay fenced while quoted and close when the quote drops
+		const bqClosed = splitFences("> ```md\n> :::note\n> ```\nafter\n");
+		expect(bqClosed).toEqual(["", "> ```md\n> :::note\n> ```\n", "after\n"]);
+		const bqDropped = splitFences("> ```md\n> inside\noutside\n");
+		expect(bqDropped).toEqual(["", "> ```md\n> inside\n", "outside\n"]);
+	});
+
+	it("handles unclosed blocks, inner tags in Tabs, value-only TabItem, and plain MarkdownIt without anchor rule", () => {
+		// Unclosed <Frame> and <Tabs> remain intact verbatim without losing content.
+		expect(rewriteMarkup("<Frame>\n\nUnclosed body.\n")).toBe("<Frame>\n\nUnclosed body.\n");
+		// <Tabs> ignores non-TabItem tags and falls back to `value` when `label` is omitted.
+		const tabsOut = rewriteMarkup(
+			'<Tabs>\n<span>ignore</span>\n<TabItem value="cli">\n\n```sh\nfoo\n```\n\n</TabItem>\n</Tabs>',
+		);
+		expect(tabsOut).toContain('data-title="cli"');
+		// Unclosed <TabItem> tag does not loop or throw.
+		expect(rewriteMarkup('<Tabs>\n<TabItem label="x"\n</Tabs>')).toContain("<Tabs>");
+		// Plain MarkdownIt without VitePress's `anchor` rule still installs the frame heading rule.
+		const plain = new MarkdownIt({ html: true });
+		installMarkupRule(plain, { "a.md": [{ text: "Mustache {{x}}", link: "/a" }] });
+		const html = plain.render('<Frame label="Out">\n\n## Inside\n\n</Frame>', {
+			relativePath: "a.md",
+		});
+		expect(html).toContain('class="luaudocs-trail" aria-label="Breadcrumb" v-pre');
+		expect(html).toContain("<h2>Inside</h2>");
 	});
 
 	it("wraps embedded backticks and outer spaces in CommonMark-safe codeSpan fences", () => {

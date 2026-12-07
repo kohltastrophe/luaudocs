@@ -622,5 +622,10 @@ describe("the scaffolded Pages workflow", () => {
 		expect(readFileSync(workflowPath(custom.dir), "utf8")).toBe("# mine\n");
 		await initProject({ targetDir: custom.dir, force: true });
 		expect(readFileSync(workflowPath(custom.dir), "utf8")).toContain("actions/deploy-pages");
+
+		// `--from-moonwave` without a moonwave config fails with a clear message.
+		await expect(initProject({ targetDir: tempDir(), fromMoonwave: true })).rejects.toThrow(
+			/no moonwave\.toml or moonwave\.json/,
+		);
 	});
 });

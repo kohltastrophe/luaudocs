@@ -186,4 +186,32 @@ describe("extract", () => {
 		expect(finalCall).toContain("--cache-dir");
 		expect(finalCall).toContain(cacheDir);
 	});
+
+	it("discovers .luaurc, project files, and file entries, and hits whole-project docmodel cache", async () => {
+		const root = tempDir();
+		const cacheDir = join(root, ".cache");
+		mkdirSync(join(root, "src"), { recursive: true });
+		writeFileSync(join(root, ".luaurc"), '{"aliases":{}}\n');
+		writeFileSync(join(root, "default.project.json"), '{"name":"P"}\n');
+		writeFileSync(join(root, "src", "init.luau"), "return {}\n");
+		writeFileSync(join(root, "src", "extra.luau"), "return {}\n");
+
+		const validJson = modelJson([{ id: "src/init.luau", name: "Init" }]);
+		stubOutcome(null, `${validJson}\n`);
+
+		const req = {
+			root,
+			entries: ["src", "src/extra.luau"],
+			projectFile: "default.project.json",
+			cacheDir,
+		};
+		const first = await extractorJson(req);
+		expect(first.trim()).toBe(validJson);
+		expect(execFileMock).toHaveBeenCalledTimes(1);
+
+		// Second call with identical inputs hits the on-disk docmodel cache without spawning Lute.
+		const second = await extractorJson(req);
+		expect(second.trim()).toBe(validJson);
+		expect(execFileMock).toHaveBeenCalledTimes(1);
+	});
 });

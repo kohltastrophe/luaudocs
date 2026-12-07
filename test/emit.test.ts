@@ -2,11 +2,20 @@
  * Renderer, symbol-table, page-organization, and navigation tests (`src/render.ts`,
  * `src/pages.ts`, `src/nav.ts`, `templates/runtime/signature-links.ts`).
  */
-import { describe, expect, it } from "vitest";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { parseDocModel } from "../src/docmodel";
+import {
+	escapeProseGenerics,
+	frontmatterField,
+	scanLuauBrackets,
+	scanLuauLongString,
+	sourceLinkAnchor,
+} from "../src/markdown";
 import { apiSidebar, apiTrails, buildAccessTree, type TreeNode } from "../src/nav";
-import type { PageModel } from "../src/pages";
-import { emitDocsFromJson } from "../src/render";
+import { filesUnder, syncDir, type PageModel } from "../src/pages";
+import { buildDependencyLinks, emitDocsFromJson, renderProject } from "../src/render";
 import {
 	LINKS_TOKEN,
 	parseLinks,
@@ -15,6 +24,7 @@ import {
 } from "../templates/runtime/signature-links";
 import {
 	has,
+	makeTempDirFactory,
 	memberBlock,
 	modelJson,
 	outline,
@@ -28,6 +38,8 @@ import {
 	testSrc,
 	testType,
 } from "./helpers";
+
+const emitTempDir = makeTempDirFactory("luaudocs-emit-");
 
 const sampleJson = readFixture("docmodel-sample.json");
 const SAMPLE_CONFIG = testConfig({
@@ -1383,6 +1395,271 @@ describe("doc-model parse failures and signature-links runtime transformer", () 
 		expect(md).toContain('Vec["[unclosed"]: string');
 		expect(md).toContain("[`Vec.new`](/api/Vec#new)");
 		expect(md).toContain("[`Vec:Lerp`](/api/Vec#lerp)");
+	});
+
+	it("covers Luau bracket/long-string scanners, prose generic escaping, YAML frontmatter escapes, and safe source links", () => {
+		expect(scanLuauLongString("abc", 0)).toBe(-1);
+		expect(scanLuauLongString("[=abc", 0)).toBe(-1);
+		expect(scanLuauLongString("[[hello]]rest", 0)).toBe(9);
+		expect(scanLuauLongString("[==[a ]=] b]==]x", 0)).toBe(15);
+		expect(scanLuauLongString("[[unterminated", 0)).toBe(14);
+
+		// scanLuauBrackets skips quoted strings, escaped quotes, and long strings while counting <>
+		const hits: number[] = [];
+		const state = { depth: 0 };
+		scanLuauBrackets('<"a\\"b", [[<ignored>]], [=[>]=], T -> U>', state, (ch, idx, depth) => {
+			if (ch === "," && depth === 1) hits.push(idx);
+		});
+		expect(state.depth).toBe(0);
+		expect(hits).toHaveLength(3);
+
+		// escapeProseGenerics: comments (closed and unclosed), autolinks, spaces/bangs, known/void tags, unclosed tags
+		expect(
+			escapeProseGenerics("A <!-- ok --> and <https://example.com> and a < b <!x> <?y>"),
+		).toBe("A <!-- ok --> and <https://example.com> and a < b <!x> <?y>");
+		expect(escapeProseGenerics("A <!-- open {{raw}}")).toBe(
+			"A <!-- open <span v-pre>{{</span>raw}}",
+		);
+		expect(escapeProseGenerics('Say <br> and <Badge text="v" /> and <Foo<"a\\"b">>')).toBe(
+			'Say <br> and <Badge text="v" /> and \\<Foo\\<"a\\"b"\\>\\>',
+		);
+		expect(escapeProseGenerics("Unclosed <Alpha and <1 and <Broken\nline>")).toBe(
+			"Unclosed \\<Alpha and <1 and \\<Broken\nline>",
+		);
+
+		// frontmatterField: YAML escapes that fail JSON.parse, single quotes, and inline comments
+		expect(frontmatterField('title: "\\x41\\u0042\\0\\q"', "title")).toBe("AB\0q");
+		expect(frontmatterField("title: 'it''s ok'", "title")).toBe("it's ok");
+		expect(frontmatterField("title: Plain # trailing comment", "title")).toBe("Plain");
+		expect(frontmatterField("title: # only comment", "title")).toBeUndefined();
+
+		expect(sourceLinkAnchor("https://example.com/a.luau#L1")).toContain(
+			'href="https://example.com/a.luau#L1"',
+		);
+		expect(sourceLinkAnchor("javascript:alert(1)")).toBe("");
+	});
+
+	it("handles Roblox datatype members, unknown enums, multi-arg pure aliases, indented code blocks, pipes, dependency reexports, and diagnostics", async () => {
+		expect(() =>
+			parseDocModel(
+				JSON.stringify({
+					schemaVersion: 1,
+					project: { entryPoints: [] },
+					options: "bad",
+					modules: [],
+					diagnostics: [],
+				}),
+			),
+		).toThrow(/options is malformed/);
+
+		const out = emitDocsFromJson(
+			modelJson([
+				mod("src/init.luau", "Core", {
+					doc: [
+						"See [Vector3.new], [Enum.NotReal.X], and [Material].",
+						"",
+						"    [Core] inside indented code block stays literal",
+						"    still indented",
+						"",
+						"Back to [Core].",
+					].join("\n"),
+					types: [
+						ty("src/init.luau#type.Map", "Map", [["{ [K]: V }"]], {
+							generics: [
+								{ name: "K", isPack: false },
+								{ name: "V", isPack: false },
+							],
+						}),
+						ty(
+							"src/init.luau#type.SameMap",
+							"SameMap",
+							[[{ text: "Map", id: "src/init.luau#type.Map" }, "<K, V>"]],
+							{
+								generics: [
+									{ name: "K", isPack: false },
+									{ name: "V", isPack: false },
+								],
+							},
+						),
+						ty(
+							"src/init.luau#type.SwapMap",
+							"SwapMap",
+							[[{ text: "Map", id: "src/init.luau#type.Map" }, "<V, K>"]],
+							{
+								generics: [
+									{ name: "K", isPack: false },
+									{ name: "V", isPack: false },
+								],
+							},
+						),
+					],
+					members: [
+						fn("src/init.luau#fn.Core.pipe", "pipe", "Core.pipe", ["(x: string): ()"], {
+							errors: [{ type: "Error", doc: "Accepts `a` | `b` or \\| literal." }],
+						}),
+					],
+				}),
+			]),
+			testConfig(),
+		);
+		const md = out.pages.get("Core.md")!;
+		expect(md).toContain(
+			"[`Vector3.new`](https://create.roblox.com/docs/reference/engine/datatypes/Vector3#new)",
+		);
+		expect(md).toContain("[Enum.NotReal.X]");
+		expect(md).not.toContain("enums/NotReal");
+		expect(md).toContain(
+			"[`Material`](https://create.roblox.com/docs/reference/engine/enums/Material)",
+		);
+		expect(md).toContain("    [Core] inside indented code block stays literal");
+		expect(md).toContain("Back to [`Core`](/api/Core).");
+		expect(md).toContain("Accepts `a` \\| `b` or \\| literal.");
+
+		// Dependency reexport fallbacks: targetMember lookup, module-level reexport, and fallback to re.id.
+		const depModel = parseDocModel(
+			modelJson([
+				mod("src/init.luau", "Dep", {
+					reexports: [
+						{
+							id: "src/init.luau#reexport.Helper",
+							name: "Helper",
+							targetModule: "src/helper.luau",
+							targetMember: "Helper",
+						},
+						{
+							id: "src/init.luau#reexport.SubMod",
+							name: "SubMod",
+							targetModule: "src/sub.luau",
+						},
+						{
+							id: "src/init.luau#reexport.Dangling",
+							name: "Dangling",
+							targetModule: "src/missing.luau",
+							targetMember: "Gone",
+						},
+					],
+				}),
+				mod("src/helper.luau", "Helper", {
+					types: [ty("src/helper.luau#type.Helper", "Helper", [["number"]])],
+				}),
+				mod("src/sub.luau", "SubMod", { doc: "Sub module." }),
+			]),
+		);
+		const depWarnings: string[] = [];
+		const deps = buildDependencyLinks(
+			[{ alias: "dep", url: "https://dep.example.com", model: depModel }],
+			depWarnings,
+		);
+		expect(depWarnings).toEqual([]);
+		expect(deps.resolve({ alias: "dep", path: "src", name: "Helper" })).toBe(
+			"https://dep.example.com/api/Helper#helper-1",
+		);
+		expect(deps.resolve({ alias: "dep", path: "src", name: "SubMod" })).toBe(
+			"https://dep.example.com/api/SubMod",
+		);
+		expect(deps.resolve({ alias: "dep", path: "src", name: "Dangling" })).toBe(
+			"https://dep.example.com/api/Dep#dangling",
+		);
+
+		// renderProject logs errors, warnings, info, and renderer warnings via reportDiagnostics.
+		const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+		try {
+			const diagModel = {
+				schemaVersion: 1 as const,
+				project: { entryPoints: [] },
+				modules: [],
+				diagnostics: [
+					{
+						severity: "error" as const,
+						code: "E1",
+						message: "bad",
+						file: "a.luau",
+						line: 3,
+					},
+					{
+						severity: "warning" as const,
+						code: "W1",
+						message: "careful",
+						file: "b.luau",
+					},
+					{ severity: "info" as const, code: "I1", message: "note" },
+				],
+			};
+			const projected = await renderProject(
+				{
+					config: testConfig(),
+					root: emitTempDir(),
+					docsDir: emitTempDir(),
+					apiDir: emitTempDir(),
+				},
+				{
+					model: diagModel,
+					result: {
+						pages: new Map(),
+						trails: new Map(),
+						sidebar: [],
+						accessTree: [],
+						pageModels: [],
+						apiIndex: undefined,
+						warnings: ["renderer notice"],
+					},
+				},
+			);
+			expect(projected.counts).toEqual({ errors: 1, warnings: 2 });
+			expect(errSpy).toHaveBeenCalledTimes(1);
+			expect(warnSpy).toHaveBeenCalledTimes(2);
+			expect(logSpy).toHaveBeenCalledTimes(1);
+		} finally {
+			errSpy.mockRestore();
+			warnSpy.mockRestore();
+			logSpy.mockRestore();
+		}
+	});
+
+	it("walks symlinks in filesUnder without looping and preserves non-empty dirs during recaseFiles", () => {
+		const dir = emitTempDir();
+		const targetDir = join(dir, "real");
+		mkdirSync(targetDir, { recursive: true });
+		writeFileSync(join(targetDir, "a.md"), "a");
+		const linkRoot = join(dir, "walk");
+		mkdirSync(linkRoot, { recursive: true });
+		const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+		symlinkSync(targetDir, join(linkRoot, "link-dir"), dirLinkType);
+		symlinkSync(linkRoot, join(targetDir, "cycle"), dirLinkType);
+		let hasFileLink = false;
+		try {
+			symlinkSync(join(targetDir, "a.md"), join(linkRoot, "link-file.md"), "file");
+			hasFileLink = true;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+		}
+		const walked = filesUnder(linkRoot).map((f) => f.rel);
+		expect(walked).toEqual(hasFileLink ? ["link-dir/a.md", "link-file.md"] : ["link-dir/a.md"]);
+
+		// recaseFiles moves a survivor out of a directory that still holds a foreign file,
+		// so rmdirSync on the old directory hits ENOTEMPTY cleanly.
+		const syncRoot = join(dir, "sync");
+		syncDir(
+			syncRoot,
+			new Map([
+				["sub/Leaf.md", "leaf"],
+				["sub/keep.txt", "foreign"],
+			]),
+			true,
+		);
+		syncDir(
+			syncRoot,
+			new Map([["Sub/leaf.md", "leaf"]]),
+			true,
+			(rel) => rel === "sub/keep.txt",
+		);
+		const after = filesUnder(syncRoot).map((f) => f.rel);
+		expect(after.map((p) => p.toLowerCase()).sort()).toEqual(["sub/keep.txt", "sub/leaf.md"]);
+		if (process.platform !== "win32" && process.platform !== "darwin") {
+			expect(after).toEqual(["Sub/leaf.md", "sub/keep.txt"]);
+		}
 	});
 
 	it("resolves inline symbol references inside type-field comments into fence links", () => {

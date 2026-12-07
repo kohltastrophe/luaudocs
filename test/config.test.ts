@@ -368,5 +368,6 @@ describe("loadConfig", () => {
 			"src",
 			"lib",
 		]);
+		expect(() => loadConfig(join(root, "does-not-exist"))).toThrow(/directory not found/);
 	});
 });

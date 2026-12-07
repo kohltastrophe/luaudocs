@@ -2,8 +2,8 @@
  * Tests for `syncDir`, `filterModel`, and `runBuild` (`src/build.ts`).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -395,6 +395,7 @@ describe("runBuild", () => {
 				files[`node_modules/${dep}/bin/cli.mjs`] = [
 					"const args = process.argv.slice(2);",
 					'if (args.includes("--fail")) process.exit(2);',
+					'if (args.includes("--kill")) process.kill(process.pid, "SIGTERM");',
 					"process.exit(0);",
 				].join("\n");
 			} else {
@@ -415,5 +416,42 @@ describe("runBuild", () => {
 		await expect(spawnVitepress(docsDir, "dev", ["--fail"]).done).rejects.toThrow(
 			/vitepress dev failed \(exit 2\)/,
 		);
+		if (process.platform !== "win32") {
+			await expect(spawnVitepress(docsDir, "dev", ["--kill"]).done).rejects.toThrow(
+				/vitepress dev was killed by SIGTERM/,
+			);
+		}
+
+		// When `package.json` exists without `vitepress` installed, `ensureVitepress` invokes `npm install`.
+		const installDocs = tempDir();
+		writeFileSync(join(installDocs, "package.json"), JSON.stringify({ name: "docs" }));
+		const binDir = tempDir();
+		const marker = join(installDocs, ".npm-ran");
+		if (process.platform === "win32") {
+			writeFileSync(
+				join(binDir, "npm.cmd"),
+				`@echo off\r\necho %* > "${marker}"\r\nif "%NPM_STUB_FAIL%"=="1" exit /b 1\r\nexit /b 0\r\n`,
+			);
+		} else {
+			const stub = join(binDir, "npm");
+			writeFileSync(
+				stub,
+				`#!/bin/sh\necho "$@" > "${marker}"\nif [ "$NPM_STUB_FAIL" = "1" ]; then exit 1; fi\nexit 0\n`,
+			);
+			chmodSync(stub, 0o755);
+		}
+		const prevPath = process.env.PATH ?? "";
+		const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+		vi.stubEnv("PATH", `${binDir}${delimiter}${prevPath}`);
+		try {
+			await expect(ensureVitepress(installDocs)).resolves.toBeUndefined();
+			expect(readFileSync(marker, "utf8")).toContain("install --no-fund --no-audit");
+
+			vi.stubEnv("NPM_STUB_FAIL", "1");
+			await expect(ensureVitepress(installDocs)).rejects.toThrow(/npm install in .* failed/);
+		} finally {
+			vi.unstubAllEnvs();
+			logSpy.mockRestore();
+		}
 	});
 });

@@ -440,5 +440,64 @@ describe("loadDependencies", () => {
 		const huge = await loadUrl(hugeUrl);
 		expect(huge.loaded).toEqual([]);
 		expect(huge.warnings[0]).toContain("32 MB size limit");
+
+		// Streaming response exceeding 32 MB without Content-Length cancels reader and rejects.
+		const streamHugeUrl = "https://dep.test/huge-stream/docmodel.json";
+		let cancelled = false;
+		const bigStream = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				controller.enqueue(new Uint8Array(12 * 1024 * 1024));
+			},
+			cancel() {
+				cancelled = true;
+			},
+		});
+		stubFetch(new Response(bigStream));
+		const hugeStream = await loadUrl(streamHugeUrl);
+		expect(hugeStream.loaded).toEqual([]);
+		expect(hugeStream.warnings[0]).toContain("32 MB size limit");
+		expect(cancelled).toBe(true);
+
+		// Null-body responses fall back to `response.text()` and still enforce the 32 MB limit.
+		const nullBodyUrl = "https://dep.test/null-body/docmodel.json";
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValueOnce({
+				ok: true,
+				status: 200,
+				headers: new Headers(),
+				body: null,
+				text: async () => dependencyJson,
+			}),
+		);
+		const nullOk = await loadUrl(nullBodyUrl);
+		expect(nullOk.warnings).toEqual([]);
+		expect(nullOk.loaded).toHaveLength(1);
+
+		const nullHugeUrl = "https://dep.test/null-huge/docmodel.json";
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValueOnce({
+				ok: true,
+				status: 200,
+				headers: new Headers(),
+				body: null,
+				text: async () => "x".repeat(32 * 1024 * 1024 + 1),
+			}),
+		);
+		const nullHuge = await loadUrl(nullHugeUrl);
+		expect(nullHuge.loaded).toEqual([]);
+		expect(nullHuge.warnings[0]).toContain("32 MB size limit");
+
+		// Unwritable cache directory does not fail a live fetch.
+		const blocker = join(tempDir(), "cache-file");
+		writeFileSync(blocker, "not-a-dir");
+		vi.stubEnv("XDG_CACHE_HOME", blocker);
+		vi.stubEnv("LOCALAPPDATA", blocker);
+		const unwritableUrl = "https://dep.test/unwritable/docmodel.json";
+		stubFetch(new Response(dependencyJson));
+		const liveRes = await loadUrl(unwritableUrl);
+		expect(liveRes.warnings).toEqual([]);
+		expect(liveRes.loaded).toHaveLength(1);
 	});
 });

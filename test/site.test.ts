@@ -17,7 +17,7 @@ import {
 	type GuideItem,
 } from "../src/site";
 import { frontmatter } from "../src/markdown";
-import { makeTempDirFactory, outline, seed } from "./helpers";
+import { makeTempDirFactory, outline, seed, testConfig } from "./helpers";
 
 const tempDir = makeTempDirFactory("luaudocs-site-");
 
@@ -473,6 +473,31 @@ describe("guides sidebar and page trails", () => {
 				"reference/cli.md": page("CLI"),
 			}),
 		).toThrow(/_category_\.json/);
+		expect(() =>
+			guidesOf({
+				"reference/_category_.json": "[]\n",
+				"reference/cli.md": page("CLI"),
+			}),
+		).toThrow(/expected an object of sidebar keys/);
+	});
+
+	it("warns when index.md includes the readme copy with includeReadme disabled or changelog is missing", () => {
+		const root = tempDir();
+		const docsDir = join(root, ".luaudocs");
+		mkdirSync(docsDir, { recursive: true });
+		writeFileSync(
+			join(docsDir, "index.md"),
+			"# Home\n\n<!--@include: ./.vitepress/generated/readme.md-->\n",
+		);
+		const ctx = {
+			config: testConfig({ docs: { includeReadme: false, changelog: true } }),
+			root,
+			docsDir,
+			apiDir: join(docsDir, "api"),
+		};
+		const warnings = syncSite(ctx, { apiSidebar: [], guides: [] });
+		expect(warnings).toContainEqual(expect.stringContaining("includeReadme = true"));
+		expect(warnings).toContainEqual(expect.stringContaining("CHANGELOG.md was not found"));
 	});
 
 	it("bakes top-level Guide wrapper vs folder sections and group collapsed states", () => {

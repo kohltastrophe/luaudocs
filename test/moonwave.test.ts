@@ -1,8 +1,19 @@
 /**
  * Unit tests for `convertMdxPage` and `convertInfimaCss` (`src/moonwave.ts`).
  */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { convertInfimaCss, convertMdxPage } from "../src/moonwave";
+import {
+	collectMoonwavePages,
+	convertInfimaCss,
+	convertMdxPage,
+	convertMoonwave,
+	readMoonwave,
+} from "../src/moonwave";
+import { makeTempDirFactory } from "./helpers";
+
+const mwTempDir = makeTempDirFactory("luaudocs-mw-");
 
 describe("convertMdxPage", () => {
 	it.each([
@@ -136,16 +147,34 @@ describe("convertInfimaCss", () => {
 		expect(leftover).toEqual(["--ifm-color-primary-lightest"]);
 	});
 
-	it("handles JS regex literals and nested template expressions inside ESM blocks", () => {
+	it("handles JS regex literals, escaped quotes, and nested template expressions inside ESM blocks", () => {
 		const mdx = [
 			"export const re1 = /[/]/g;",
 			"export const re2 = /{/g;",
 			'export const re3 = /"/;',
+			'export const esc = "a\\"b";',
 			"export const tpl = `a ${ { nested: `inner ${1 + 2}` } } b`;",
 			"",
 			"Prose after ESM survives.",
 		].join("\n");
 		const { content } = convertMdxPage(mdx);
 		expect(content.trim()).toBe("Prose after ESM survives.");
+	});
+
+	it("maps single-variant logo.src and skips pages/api while copying non-markdown assets", () => {
+		const dir = mwTempDir();
+		writeFileSync(
+			join(dir, "moonwave.toml"),
+			["[navbar.logo]", 'src = "img/logo.svg"', ""].join("\n"),
+		);
+		const converted = convertMoonwave(readMoonwave(join(dir, "moonwave.toml")));
+		expect(converted.configToml).toContain('logo = "/img/logo.svg"');
+
+		mkdirSync(join(dir, "pages", "api"), { recursive: true });
+		writeFileSync(join(dir, "pages", "api", "skip.md"), "# Skip\n");
+		writeFileSync(join(dir, "pages", "robots.txt"), "User-agent: *\n");
+		const collected = collectMoonwavePages(dir);
+		expect(collected.files).toContainEqual(expect.objectContaining({ destRel: "robots.txt" }));
+		expect(collected.report).toContainEqual(expect.stringContaining("pages/api/skip.md"));
 	});
 });

@@ -282,4 +282,78 @@ describe("runDev", () => {
 		expect(watched).toContain(join(dir, "vendor"));
 		await session;
 	});
+
+	it("survives corrupt .luaurc, missing leaf entries, valid config reloads, build errors, and timed shutdown", async () => {
+		vi.useFakeTimers();
+		const dir = tempDir();
+		seed(dir, {
+			"luaudocs.toml": [
+				'title = "Demo"',
+				"[source]",
+				'entries = ["sub/missing.luau"]',
+				'projectFile = "docs.project.json"',
+				"[source.aliases.dep]",
+				'url = "https://dep.test"',
+				'model = "dep.json"',
+			].join("\n"),
+			".luaurc": "{invalid-json",
+			"sub/.keep": "",
+			"docs.project.json": '{"name":"Demo"}',
+			"dep.json": modelJson([]),
+		});
+
+		let resolveServer!: () => void;
+		mocks.spawnVitepress.mockImplementation(() => ({
+			child: { kill: vi.fn(), once: vi.fn() },
+			done: new Promise<void>((r) => {
+				resolveServer = r;
+			}),
+		}));
+		const logs: string[] = [];
+		const errors: string[] = [];
+		vi.spyOn(console, "log").mockImplementation(
+			(...args: unknown[]) => void logs.push(args.map(String).join(" ")),
+		);
+		vi.spyOn(console, "error").mockImplementation(
+			(...args: unknown[]) => void errors.push(args.map(String).join(" ")),
+		);
+
+		const session = runDev({ startDir: dir });
+		await vi.advanceTimersByTimeAsync(10);
+
+		const activeDirs = () =>
+			mocks.watchers.filter((w) => !w.closed && w.recursive).map((w) => w.dir);
+		expect(activeDirs()).toContain(join(dir, "sub"));
+
+		const rootWatcher = () =>
+			mocks.watchers.find((w) => !w.closed && w.dir === dir && !w.recursive)!;
+
+		// Editing projectFile and local alias model marks modelDirty.
+		rootWatcher().trigger("docs.project.json");
+		rootWatcher().trigger("dep.json");
+		await vi.advanceTimersByTimeAsync(200);
+
+		// Valid config change triggers a full config reload pass.
+		writeFileSync(join(dir, "luaudocs.toml"), 'title = "Renamed"\n[source]\nentries = []\n');
+		rootWatcher().trigger("luaudocs.toml");
+		await vi.advanceTimersByTimeAsync(200);
+		expect(logs.join("\n")).toContain("config reload:");
+
+		// A throwing runBuild is logged without crashing dev and resets dirty flags.
+		mocks.runBuildSpy.mockImplementationOnce(() => {
+			throw new Error("transient boom");
+		});
+		rootWatcher().trigger("luaudocs.toml");
+		await vi.advanceTimersByTimeAsync(200);
+		expect(errors.join("\n")).toContain("transient boom");
+
+		// Trigger SIGTERM while server.child.once exists so the 100ms shutdown timeout resolves.
+		for (const listener of process.listeners("SIGTERM")) {
+			if (!before.get("SIGTERM")!.has(listener)) (listener as () => void)();
+		}
+		await vi.advanceTimersByTimeAsync(150);
+		resolveServer();
+		await session;
+		expect(mocks.watchers.every((w) => w.closed)).toBe(true);
+	});
 });
