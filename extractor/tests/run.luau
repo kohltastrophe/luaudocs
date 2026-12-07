@@ -15,6 +15,7 @@ local specs: { { name: string, run: () -> () } } = {
 	{ name = "model", run = require("./model.spec") },
 	{ name = "diags", run = require("./diags.spec") },
 	{ name = "emit", run = require("./emit.spec") },
+	{ name = "pbt", run = require("./pbt.spec") },
 }
 
 -- pcall so one throwing spec still leaves the other results, the report and the
