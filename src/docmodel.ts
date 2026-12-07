@@ -1,37 +1,14 @@
-/**
- * The doc model, which defines the JSON wire contract with the Lute extractor
- * (`schemaVersion: 1`, documented in `extractor/model/init.luau`).
- *
- * `parseDocModel` validates the top-level envelope and per-module spine
- * (`schemaVersion`, `project.entryPoints`, `modules` records and member arrays,
- * `diagnostics`, and optional `externals`) because `build --model` and fetched
- * `[source] aliases` models cross an external input boundary, while omitting a
- * deep AST-segment schema check because `regen:docmodels --check` pins the
- * extractor's own output byte-for-byte in CI.
- */
+/** Doc model JSON wire contract (`schemaVersion: 1`) with deep structural validation. */
 import { compareCodePoints, errorMessage, isRecord } from "./config";
 
-/**
- * One segment of a rendered type or signature display. `id` names a declaration
- * in the project, while an object without `id` is an unresolved type-position
- * identifier that the renderer may link by text (`@external` mappings first,
- * then Roblox engine types). Concatenating every segment's text reproduces the
- * display string verbatim.
- */
 export type Seg = string | { text: string; id?: string };
-
-/** An inline type position (parameters, returns, property types, field types, and generic defaults). */
 export type Inline = Seg[];
-
-/** A type-alias definition represented as an array of display lines (no individual segment contains a newline). */
 export type Block = Seg[][];
-
 export interface SourceSpan {
 	file: string;
 	line: number;
 	endLine?: number;
 }
-
 export interface Badges {
 	custom: string[];
 	deprecated?: { version?: string; note?: string };
@@ -40,29 +17,22 @@ export interface Badges {
 	unreleased?: boolean;
 	realm?: Array<"server" | "client" | "plugin">;
 }
-
 type Visibility = "public" | "private";
-
 export interface Param {
 	name: string;
 	type?: Inline;
 	doc?: string;
 }
-
 export interface Return {
 	type?: Inline;
 	doc?: string;
 }
-
 export interface Signature {
-	/** Call prefix (`Flux.compute`, `State:Connect`), with `segs` following immediately after it. */
 	callee: string;
-	/** Everything after `callee` (`<T>(x: T): T`), as segments. */
 	segs: Inline;
 	params: Param[];
 	returns: Return[];
 }
-
 export interface Fn {
 	id: string;
 	name: string;
@@ -72,9 +42,9 @@ export interface Fn {
 	visibility: Visibility;
 	signature: Signature;
 	errors: Array<{ type: string; doc?: string }>;
+	overload?: boolean;
 	source: SourceSpan;
 }
-
 export interface Prop {
 	id: string;
 	name: string;
@@ -86,34 +56,26 @@ export interface Prop {
 	readonly: boolean;
 	source: SourceSpan;
 }
-
 export type Member = Fn | Prop;
-
 export interface Generic {
 	name: string;
 	isPack: boolean;
 	default?: Inline;
 }
-
 export interface TypeField {
 	name: string;
 	type?: Inline;
 	doc?: string;
-	/** 1-based line index into `definition`, omitted when the definition has no dedicated line for this field. */
 	line?: number;
-	/** True when the definition line already includes an inline `--` source comment, so the renderer must not splice `doc` above it again. */
 	docInDisplay?: boolean;
 }
-
 export interface TypeDecl {
 	id: string;
 	name: string;
 	exported: boolean;
 	kind: "alias" | "interface" | "typefunction";
 	generics: Generic[];
-	/** Absent for tag-declared types with no type expression and for `type function` declarations. */
 	definition?: Block;
-	/** Parenthesized parameter display, present only on `typefunction` declarations. */
 	params?: Inline;
 	fields?: TypeField[];
 	doc?: string;
@@ -121,7 +83,6 @@ export interface TypeDecl {
 	visibility: Visibility;
 	source: SourceSpan;
 }
-
 export interface Class {
 	id: string;
 	name: string;
@@ -132,33 +93,22 @@ export interface Class {
 	within?: string;
 	source: SourceSpan;
 }
-
 export interface Reexport {
-	/** Doc-model id for the inlined member and its heading anchor. */
 	id: string;
 	name: string;
-	/** Enclosing nested container (`Flux.Clock`, `KA.Shared`) when the re-export lives inside a nested table. */
 	within?: string;
 	targetModule: string;
-	/** Member name inside `targetModule`, omitted when mounting the entire module. */
 	targetMember?: string;
-	/** Target member or class id in `targetModule`, omitted when the target module documents no matching member. */
 	targetId?: string;
-	/** External docs URL for a runtime alias (`[source] aliases`), where `targetModule` is the require path (`@lute/fs`) and `targetId` is absent. */
 	url?: string;
-	/** Realm where the re-export exists, from a realm guard (`RunService:IsServer() and require(X)`) or a realm tag on its doc comment. */
 	realm?: Badges["realm"];
 	doc?: string;
 }
-
 export interface Module {
-	/** Project-relative POSIX file path, used in symbol ids and source links. */
 	id: string;
 	name: string;
-	/** Instance path, root-first (from the Rojo project tree, or folder layout without one). */
 	instancePath: string[];
 	doc?: string;
-	/** Target module id for a passthrough module (`return require(X)`), whose references resolve to `X`'s page. */
 	aliasOf?: string;
 	classes: Class[];
 	members: Member[];
@@ -166,7 +116,6 @@ export interface Module {
 	reexports: Reexport[];
 	source: SourceSpan;
 }
-
 export interface Diagnostic {
 	severity: "error" | "warning" | "info";
 	code: string;
@@ -174,56 +123,129 @@ export interface Diagnostic {
 	file?: string;
 	line?: number;
 }
-
-/**
- * A name reached through a runtime alias (`[source] aliases`), either a whole
- * runtime module mount (`@lute/fs`) or a type accessed on one (`fs.File`).
- * `alias` and `path` record the require target (`lute`, `fs`), `name` is the
- * exported type name when referencing a type, and `url` is the module page URL
- * derived from the alias's base URL. If the alias also provides a published doc
- * model, the renderer resolves this reference to the exact declaration anchor.
- */
 export interface ExternalRef {
 	url?: string;
 	alias: string;
 	path: string;
 	name?: string;
 }
-
 export interface DocModel {
 	schemaVersion: number;
 	project: { entryPoints: string[] };
+	options?: { includePrivate?: boolean };
 	modules: Module[];
-	/**
-	 * External names linked by text. `@external` declarations map directly to a
-	 * URL string, while runtime-alias references map to an `ExternalRef`.
-	 * Absent when empty.
-	 */
 	externals?: Record<string, string | ExternalRef>;
 	diagnostics: Diagnostic[];
 }
 
-const SCHEMA_VERSION = 1;
+type Check = (v: unknown) => boolean;
+const str: Check = (v) => typeof v === "string";
+const bool: Check = (v) => typeof v === "boolean";
+const num: Check = (v) => typeof v === "number" && Number.isFinite(v);
+const opt =
+	(fn: Check): Check =>
+	(v) =>
+		v === undefined || fn(v);
+const arr =
+	(fn: Check): Check =>
+	(v) =>
+		Array.isArray(v) && v.every(fn);
+const oneOf = (...vals: string[]): Check => {
+	const set = new Set(vals);
+	return (v) => typeof v === "string" && set.has(v);
+};
+const obj =
+	(shape: Record<string, Check>): Check =>
+	(v) =>
+		isRecord(v) && Object.entries(shape).every(([k, fn]) => fn(v[k]));
 
-function isStringArray(value: unknown): value is string[] {
-	return Array.isArray(value) && value.every((entry) => typeof entry === "string");
-}
+const isVis = oneOf("public", "private");
+const isRealm = arr(oneOf("server", "client", "plugin"));
+const isSpan = obj({ file: str, line: num, endLine: opt(num) });
+const isInline = arr((v) => str(v) || obj({ text: str, id: opt(str) })(v));
+const isBadges = obj({
+	custom: arr(str),
+	since: opt(str),
+	yields: opt(bool),
+	unreleased: opt(bool),
+	realm: opt(isRealm),
+	deprecated: opt(obj({ version: opt(str), note: opt(str) })),
+});
+const declBase = { id: str, name: str, doc: opt(str), tags: isBadges, source: isSpan };
+const visDecl = { ...declBase, visibility: isVis };
+const isSig = obj({
+	callee: str,
+	segs: isInline,
+	params: arr(obj({ name: str, type: opt(isInline), doc: opt(str) })),
+	returns: arr(obj({ type: opt(isInline), doc: opt(str) })),
+});
+const isProp = obj({ ...visDecl, kind: oneOf("prop"), type: opt(isInline), readonly: bool });
+const isFn = obj({
+	...visDecl,
+	kind: oneOf("function", "method", "metamethod"),
+	signature: isSig,
+	errors: arr(obj({ type: str, doc: opt(str) })),
+	overload: opt(bool),
+});
+const isMember: Check = (v) => isProp(v) || isFn(v);
+const isTypeDecl = obj({
+	...visDecl,
+	exported: bool,
+	kind: oneOf("alias", "interface", "typefunction"),
+	generics: arr(obj({ name: str, isPack: bool, default: opt(isInline) })),
+	definition: opt(arr(isInline)),
+	params: opt(isInline),
+	fields: opt(
+		arr(
+			obj({
+				name: str,
+				type: opt(isInline),
+				doc: opt(str),
+				line: opt(num),
+				docInDisplay: opt(bool),
+			}),
+		),
+	),
+});
+const isClass = obj({
+	...declBase,
+	constructors: arr(str),
+	members: arr(isMember),
+	within: opt(str),
+});
+const isReexport = obj({
+	id: str,
+	name: str,
+	within: opt(str),
+	targetModule: str,
+	targetMember: opt(str),
+	targetId: opt(str),
+	url: opt(str),
+	realm: opt(isRealm),
+	doc: opt(str),
+});
+const isModule = obj({
+	id: str,
+	name: str,
+	instancePath: arr(str),
+	doc: opt(str),
+	aliasOf: opt(str),
+	source: isSpan,
+	classes: arr(isClass),
+	members: arr(isMember),
+	types: arr(isTypeDecl),
+	reexports: arr(isReexport),
+});
+const isExternal: Check = (v) =>
+	str(v) || obj({ alias: str, path: str, url: opt(str), name: opt(str) })(v);
+const isDiagnostic = obj({
+	severity: oneOf("error", "warning", "info"),
+	code: str,
+	message: str,
+	file: opt(str),
+	line: opt(num),
+});
 
-function isModuleSpine(value: unknown): boolean {
-	return (
-		isRecord(value) &&
-		typeof value.id === "string" &&
-		typeof value.name === "string" &&
-		isStringArray(value.instancePath) &&
-		isRecord(value.source) &&
-		Array.isArray(value.classes) &&
-		Array.isArray(value.members) &&
-		Array.isArray(value.types) &&
-		Array.isArray(value.reexports)
-	);
-}
-
-/** Parses extractor JSON output, rejecting anything that is not a current doc model. */
 export function parseDocModel(jsonText: string): DocModel {
 	let parsed: unknown;
 	try {
@@ -231,41 +253,34 @@ export function parseDocModel(jsonText: string): DocModel {
 	} catch (error) {
 		throw new Error(`doc model is not valid JSON: ${errorMessage(error)}`);
 	}
-	if (!isRecord(parsed)) {
-		throw new Error("doc model is not a JSON object");
-	}
-	const version = parsed.schemaVersion;
-	if (version !== SCHEMA_VERSION) {
+	if (!isRecord(parsed)) throw new Error("doc model is not a JSON object");
+	if (parsed.schemaVersion !== 1) {
 		throw new Error(
-			`doc model schemaVersion is ${String(version)}, expected ${SCHEMA_VERSION}; ` +
-				"regenerate it with the luaudocs build that will consume it",
+			`doc model schemaVersion is ${String(parsed.schemaVersion)}, expected 1; regenerate it with the luaudocs build that will consume it`,
 		);
 	}
-	if (!isRecord(parsed.project) || !isStringArray(parsed.project.entryPoints)) {
+	if (!obj({ entryPoints: arr(str) })(parsed.project)) {
 		throw new Error("doc model is missing project.entryPoints (string[])");
 	}
-	if (!Array.isArray(parsed.modules) || !parsed.modules.every(isModuleSpine)) {
-		throw new Error("doc model has malformed modules array");
+	if (!opt(obj({ includePrivate: opt(bool) }))(parsed.options)) {
+		throw new Error("doc model options is malformed");
 	}
-	if (!Array.isArray(parsed.diagnostics)) {
+	if (!arr(isModule)(parsed.modules)) throw new Error("doc model has malformed modules array");
+	if (!arr(isDiagnostic)(parsed.diagnostics))
 		throw new Error("doc model is missing diagnostics array");
-	}
-	if (parsed.externals !== undefined && !isRecord(parsed.externals)) {
+	if (
+		parsed.externals !== undefined &&
+		(!isRecord(parsed.externals) || !Object.values(parsed.externals).every(isExternal))
+	) {
 		throw new Error("doc model externals must be a JSON object");
 	}
 	return parsed as unknown as DocModel;
 }
 
-/**
- * Formats the doc model for `build --model` and `public/docmodel.json`. Sorts
- * object keys alphabetically like `extractor/core/emit.luau` so dumps diff cleanly
- * by content rather than key order (though `emit.luau` also compacts leaf objects
- * onto single lines).
- */
 export function formatDocModel(model: DocModel): string {
-	const sorted = (_key: string, value: unknown): unknown =>
-		!isRecord(value)
-			? value
-			: Object.fromEntries(Object.entries(value).sort(([a], [b]) => compareCodePoints(a, b)));
+	const sorted = (_k: string, v: unknown): unknown =>
+		!isRecord(v)
+			? v
+			: Object.fromEntries(Object.entries(v).sort(([a], [b]) => compareCodePoints(a, b)));
 	return `${JSON.stringify(model, sorted, "\t")}\n`;
 }

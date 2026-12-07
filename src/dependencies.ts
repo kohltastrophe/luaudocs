@@ -1,15 +1,6 @@
 /**
  * Loads published doc models for `[source] aliases` entries that set `model`,
- * either from a local path or fetched by URL. This lets a type reached through
- * an alias link to its exact entry on the dependency's site rather than just
- * the module page. This module handles I/O only, while `src/render.ts` resolves
- * the loaded models into links.
- *
- * Unreadable models produce a warning rather than failing the build, because
- * the alias still falls back to its base `url`. Caches fetched models per user
- * (beside the Lute install) and reuses them when offline, so an offline rebuild
- * links identically to the last online build. Caches only valid, parsed models
- * so a bad HTTP response never evicts a working copy.
+ * either from a local path or fetched by URL (capped at 32 MB and cached per user).
  */
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -20,7 +11,6 @@ import { cacheHome } from "./lute";
 
 export interface LoadedDependency {
 	alias: string;
-	/** Base URL of the dependency's published docs site. */
 	url: string;
 	model: DocModel;
 }
@@ -30,65 +20,44 @@ export interface LoadedDependencies {
 	warnings: string[];
 }
 
+const MAX_MODEL_BYTES = 32 * 1024 * 1024;
+const fetched = new Map<string, Promise<DocModel>>();
+
 export async function loadDependencies(
 	config: LuauDocsConfig,
 	root: string,
 ): Promise<LoadedDependencies> {
 	const loaded: LoadedDependency[] = [];
 	const warnings: string[] = [];
-	// Sort aliases alphabetically so warnings appear in a deterministic order across builds.
 	const specs = Object.entries(config.source.aliases).sort(([a], [b]) => compareCodePoints(a, b));
 	const outcomes = await Promise.all(
 		specs.map(async ([alias, { url, model }]) => {
-			// Config validation guarantees that `model` is paired with `url`.
-			if (model === undefined || url === undefined) {
-				return undefined;
-			}
+			if (model === undefined || url === undefined) return undefined;
 			try {
-				return { loaded: { alias, url, model: await readModel(model, root) } };
+				const loadedModel = /^https?:\/\//i.test(model)
+					? await fetchCached(model)
+					: parseDocModel(readFileSync(resolve(root, model), "utf8"));
+				return { loaded: { alias, url, model: loadedModel } };
 			} catch (error) {
-				const reason = errorMessage(error);
 				return {
-					warning: `[source] aliases.${alias}: could not load its doc model from ${model} (${reason}); types reached through @${alias} link to their module pages under ${url} instead of their exact entries`,
+					warning: `[source] aliases.${alias}: could not load its doc model from ${model} (${errorMessage(error)}); types reached through @${alias} link to their module pages under ${url} instead of their exact entries`,
 				};
 			}
 		}),
 	);
 	for (const outcome of outcomes) {
-		if (outcome?.loaded) {
-			loaded.push(outcome.loaded);
-		} else if (outcome?.warning) {
-			warnings.push(outcome.warning);
-		}
+		if (outcome?.loaded) loaded.push(outcome.loaded);
+		else if (outcome?.warning) warnings.push(outcome.warning);
 	}
 	return { loaded, warnings };
 }
 
-async function readModel(source: string, root: string): Promise<DocModel> {
-	if (/^https?:\/\//i.test(source)) {
-		return await fetchCached(source);
-	}
-	return parseDocModel(readFileSync(resolve(root, source), "utf8"));
-}
-
-/**
- * Deduplicates live online fetches to one per URL per process, since `dev`
- * re-renders on every save and a dependency's published model does not change
- * mid-session. Evicts failed fetches and offline cache fallbacks so the next
- * rebuild retries the network when connectivity returns.
- */
-const fetched = new Map<string, Promise<DocModel>>();
-
 function fetchCached(url: string): Promise<DocModel> {
 	const existing = fetched.get(url);
-	if (existing !== undefined) {
-		return existing;
-	}
+	if (existing !== undefined) return existing;
 	const pending = fetchModel(url).then(
 		({ model, live }) => {
-			if (!live) {
-				fetched.delete(url);
-			}
+			if (!live) fetched.delete(url);
 			return model;
 		},
 		(error) => {
@@ -100,15 +69,45 @@ function fetchCached(url: string): Promise<DocModel> {
 	return pending;
 }
 
+async function readBoundedText(response: Response): Promise<string> {
+	const contentLength = Number(response.headers.get("content-length"));
+	if (Number.isFinite(contentLength) && contentLength > MAX_MODEL_BYTES) {
+		throw new Error("doc model exceeded 32 MB size limit");
+	}
+	if (!response.body) {
+		const text = await response.text();
+		if (Buffer.byteLength(text) > MAX_MODEL_BYTES) {
+			throw new Error("doc model exceeded 32 MB size limit");
+		}
+		return text;
+	}
+	const reader = response.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			total += value.byteLength;
+			if (total > MAX_MODEL_BYTES) {
+				await reader.cancel();
+				throw new Error("doc model exceeded 32 MB size limit");
+			}
+			chunks.push(value);
+		}
+	} finally {
+		reader.releaseLock();
+	}
+	return Buffer.concat(chunks, total).toString("utf8");
+}
+
 async function fetchModel(url: string): Promise<{ model: DocModel; live: boolean }> {
 	const dir = join(cacheHome(), "luaudocs", "models");
 	const cacheFile = join(dir, `${createHash("sha256").update(url).digest("hex")}.json`);
 	try {
 		const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-		if (!response.ok) {
-			throw new Error(`HTTP ${response.status}`);
-		}
-		const text = await response.text();
+		if (!response.ok) throw new Error(`HTTP ${response.status}`);
+		const text = await readBoundedText(response);
 		const model = parseDocModel(text);
 		const tempFile = `${cacheFile}.${randomUUID().slice(0, 8)}.tmp`;
 		try {
@@ -119,7 +118,7 @@ async function fetchModel(url: string): Promise<{ model: DocModel; live: boolean
 			try {
 				rmSync(tempFile, { force: true });
 			} catch {
-				// Best-effort cleanup when the cache directory is unwritable.
+				// Best-effort cleanup on unwritable cache dirs.
 			}
 		}
 		return { model, live: true };

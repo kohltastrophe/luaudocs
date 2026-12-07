@@ -4,7 +4,7 @@
  * identical exit, signal, timeout, maxBuffer, and spawn-failure paths.
  */
 import type { ExecFileException } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeTempDirFactory, modelJson } from "./helpers";
@@ -139,5 +139,51 @@ describe("extract", () => {
 				`could not run the Lute LUAUDOCS_LUTE points at \\(${lutePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)`,
 			),
 		);
+	});
+
+	it("passes --include, --exclude, --include-private, --cache-dir and dispatches LPT parallel workers for >=8 uncached files", async () => {
+		const root = tempDir();
+		const srcDir = join(root, "src");
+		const cacheDir = join(root, ".cache");
+		mkdirSync(srcDir, { recursive: true });
+		for (let i = 0; i < 10; i += 1) {
+			writeFileSync(
+				join(srcDir, `Mod${i}.luau`),
+				`local M = {}\n-- ${"x".repeat(i * 40)}\nreturn M\n`,
+			);
+		}
+		const validJson = modelJson([{ id: "src/Mod0.luau", name: "Mod0" }]);
+		execFileMock.mockImplementation(
+			(
+				_file: string,
+				args: readonly string[],
+				_options: unknown,
+				callback: (err: ExecFileException | null, stdout: string, stderr: string) => void,
+			) => {
+				callback(null, args.includes("--worker-manifest") ? "" : `${validJson}\n`, "");
+			},
+		);
+
+		const model = await runExtractor({
+			root,
+			entries: ["src"],
+			include: ["src/**"],
+			exclude: ["src/Mod9.luau"],
+			includePrivate: true,
+			cacheDir,
+		});
+		expect(model.modules[0]?.name).toBe("Mod0");
+
+		const calls = execFileMock.mock.calls.map((c) => c[1] as string[]);
+		const workerCalls = calls.filter((a) => a.includes("--worker-manifest"));
+		const finalCall = calls.at(-1)!;
+		expect(workerCalls.length).toBeGreaterThanOrEqual(2);
+		expect(finalCall).toContain("--include");
+		expect(finalCall).toContain("src/**");
+		expect(finalCall).toContain("--exclude");
+		expect(finalCall).toContain("src/Mod9.luau");
+		expect(finalCall).toContain("--include-private");
+		expect(finalCall).toContain("--cache-dir");
+		expect(finalCall).toContain(cacheDir);
 	});
 });

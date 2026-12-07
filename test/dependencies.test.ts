@@ -399,5 +399,16 @@ describe("loadDependencies", () => {
 		expect(failedCorrupt.loaded).toEqual([]);
 		expect(existsSync(cached(corruptUrl))).toBe(false);
 		expect((await loadUrl(corruptUrl)).loaded).toHaveLength(1);
+
+		// Enforces 32 MB response size cap on remote doc models (INV-03).
+		const hugeUrl = "https://dep.test/huge/docmodel.json";
+		stubFetch(
+			new Response("{}", {
+				headers: { "content-length": String(33 * 1024 * 1024) },
+			}),
+		);
+		const huge = await loadUrl(hugeUrl);
+		expect(huge.loaded).toEqual([]);
+		expect(huge.warnings[0]).toContain("32 MB size limit");
 	});
 });
