@@ -10,14 +10,48 @@ lastUpdated: false
 
 <!-- #region reference -->
 
-<nav class="luaudocs-tree" aria-label="API modules">
+<nav class="luaudocs-tree" aria-label="API modules" data-count="6">
 
-- [Sample](/api/Sample): A small sample library, written to exercise the renderer: every construct below is one the doc-model diff or a page snapshot pins.
-    - [Color](/api/Color): Two nested tables, so each becomes its own section on the page.
-    - [Interpolate](/api/Interpolate): Blends two values, falling back to a hard switch at the midpoint.
-    - [Query](/api/Query): Tiny state-query helpers, documented in the plain block style.
-    - [State](/api/State)
-    - [Type](/api/Type): Shared aliases, and the only module that names Roblox classes: the `New<>` arms below are what `linkRobloxTypes` resolves against, so engine linking is covered in one place instead of leaking into every other fixture module.
+<ul>
+<li>
+<details class="luaudocs-tree-branch" open>
+<summary class="luaudocs-tree-row" data-access="Sample" title="Sample">
+
+<span class="luaudocs-tree-head">[Sample](/api/Sample){.luaudocs-tree-link}</span><span class="luaudocs-tree-desc">A small sample library, written to exercise the renderer: every construct below is one the doc-model diff or a page snapshot pins.</span><span class="luaudocs-tree-count" aria-label="5 submodules">5</span>
+
+</summary>
+
+<ul>
+<li>
+
+<span class="luaudocs-tree-row" data-access="Sample.Color" title="Sample.Color"><span class="luaudocs-tree-head">[Color](/api/Color){.luaudocs-tree-link}</span><span class="luaudocs-tree-desc">Two nested tables, so each becomes its own section on the page.</span></span>
+
+</li>
+<li>
+
+<span class="luaudocs-tree-row" data-access="Sample.Interpolate" title="Sample.Interpolate"><span class="luaudocs-tree-head">[Interpolate](/api/Interpolate){.luaudocs-tree-link}</span><span class="luaudocs-tree-desc">Blends two values, falling back to a hard switch at the midpoint.</span></span>
+
+</li>
+<li>
+
+<span class="luaudocs-tree-row" data-access="Sample.Query" title="Sample.Query"><span class="luaudocs-tree-head">[Query](/api/Query){.luaudocs-tree-link}</span><span class="luaudocs-tree-desc">Tiny state-query helpers, documented in the plain block style.</span></span>
+
+</li>
+<li>
+
+<span class="luaudocs-tree-row" data-access="Sample.State" title="Sample.State"><span class="luaudocs-tree-head">[State](/api/State){.luaudocs-tree-link}</span></span>
+
+</li>
+<li>
+
+<span class="luaudocs-tree-row" data-access="Sample.Type" title="Sample.Type"><span class="luaudocs-tree-head">[Type](/api/Type){.luaudocs-tree-link}</span><span class="luaudocs-tree-desc">Shared aliases, and the only module that names Roblox classes: the `New<>` arms below are what `linkRobloxTypes` resolves against, so engine linking is covered in one place instead of leaking into every other fixture module.</span></span>
+
+</li>
+</ul>
+
+</details>
+</li>
+</ul>
 
 </nav>
 

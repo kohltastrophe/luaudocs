@@ -383,12 +383,17 @@ export default defineConfig({
 const renderThemeEntry = (hasCustomCss: boolean) =>
 	[
 		GENERATED_NOTE,
-		'import DefaultTheme from "vitepress/theme";',
+		'import { useData } from "vitepress";',
+		'import DefaultTheme from "vitepress/theme-without-fonts";',
 		'import "virtual:group-icons.css";',
 		'import "../generated/luaudocs.css";',
 		...(hasCustomCss ? ['import "../../custom.css";'] : []),
+		'import { createLuauDocsLayout } from "../generated/layout.ts";',
 		"",
-		"export default DefaultTheme;",
+		"export default {",
+		"\textends: DefaultTheme,",
+		"\tLayout: createLuauDocsLayout(DefaultTheme.Layout, useData),",
+		"};",
 		"",
 	].join("\n");
 

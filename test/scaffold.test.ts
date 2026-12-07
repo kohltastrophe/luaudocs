@@ -100,22 +100,34 @@ describe("init", () => {
 		).toContain('"title": "MyLib"');
 
 		const theme = readFileSync(join(docsDir, ".vitepress/theme/index.ts"), "utf8");
+		expect(theme).toContain('import { useData } from "vitepress"');
+		expect(theme).toContain('import DefaultTheme from "vitepress/theme-without-fonts"');
 		expect(theme).toContain('import "virtual:group-icons.css"');
 		expect(theme).toContain('import "../generated/luaudocs.css"');
 		expect(theme).toContain('import "../../custom.css"');
+		expect(theme).toContain('import { createLuauDocsLayout } from "../generated/layout.ts"');
+		expect(theme).toContain("extends: DefaultTheme");
+		expect(theme).toContain("Layout: createLuauDocsLayout(DefaultTheme.Layout, useData)");
 
 		for (const name of [
 			"markup.ts",
 			"icons.ts",
 			"inline-highlight.ts",
+			"layout.ts",
 			"search-cache.ts",
 			"signature-links.ts",
 			"luaudocs.css",
+			"tokens.css",
+			"chrome.css",
+			"content.css",
+			"tree.css",
 			"sidebar.ts",
 			"trails.ts",
 			"api-nav.ts",
 			"FiraCode-VF.woff2",
 			"FiraCode-OFL.txt",
+			"GoogleSansFlex-VF.woff2",
+			"GoogleSansFlex-OFL.txt",
 		]) {
 			expect(existsSync(join(docsDir, ".vitepress/generated", name)), name).toBe(true);
 		}
@@ -128,14 +140,31 @@ describe("init", () => {
 		expect(pkg.devDependencies.vitepress).toBe(toolPkg.devDependencies.vitepress);
 		expect(pkg.devDependencies.vue).toBe(toolPkg.devDependencies.vue);
 
-		const sourceFont = join(packageRoot(), "templates/runtime/FiraCode-VF.woff2");
-		const syncedFont = readFileSync(join(docsDir, ".vitepress/generated/FiraCode-VF.woff2"));
-		expect(syncedFont.equals(readFileSync(sourceFont))).toBe(true);
-		expect(syncedFont.subarray(0, 4).toString("latin1")).toBe("wOF2");
+		for (const fontFile of ["FiraCode-VF.woff2", "GoogleSansFlex-VF.woff2"]) {
+			const sourceFont = join(packageRoot(), "templates/runtime", fontFile);
+			const syncedFont = readFileSync(join(docsDir, ".vitepress/generated", fontFile));
+			expect(syncedFont.equals(readFileSync(sourceFont)), fontFile).toBe(true);
+			expect(syncedFont.subarray(0, 4).toString("latin1"), fontFile).toBe("wOF2");
+		}
 
-		const css = readFileSync(join(docsDir, ".vitepress/generated/luaudocs.css"), "utf8");
-		expect(css).toContain('src: url("./FiraCode-VF.woff2")');
-		expect(css).toContain("--vp-font-family-mono:");
+		const cssEntry = readFileSync(join(docsDir, ".vitepress/generated/luaudocs.css"), "utf8");
+		expect(cssEntry).toContain('@import "./tokens.css";');
+		expect(cssEntry).toContain('@import "./chrome.css";');
+		expect(cssEntry).toContain('@import "./content.css";');
+		expect(cssEntry).toContain('@import "./tree.css";');
+
+		const tokensCss = readFileSync(join(docsDir, ".vitepress/generated/tokens.css"), "utf8");
+		expect(tokensCss).toContain('src: url("./GoogleSansFlex-VF.woff2")');
+		expect(tokensCss).toContain('src: url("./FiraCode-VF.woff2")');
+		expect(tokensCss).toContain("--vp-font-family-base:");
+		expect(tokensCss).toContain("--vp-font-family-mono:");
+		expect(tokensCss).toContain("--m3-surface-lowest:");
+		expect(tokensCss).toContain("oklch(from var(--vp-c-brand-1)");
+
+		for (const sheet of ["luaudocs.css", "tokens.css", "chrome.css", "content.css"]) {
+			const body = readFileSync(join(docsDir, ".vitepress/generated", sheet), "utf8");
+			expect(body, sheet).not.toContain("backdrop-filter: blur(");
+		}
 	});
 
 	it("resolves every placeholder and keeps template filenames and tokens safe", () => {

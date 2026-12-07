@@ -1,13 +1,48 @@
 /* https://github.com/vuejs/vitepress/blob/main/src/client/theme-default/styles/vars.css */
 
 :root {
-	--vp-c-brand-1: #08f;
-	--vp-c-brand-2: #06e;
-	--vp-c-brand-3: #04d;
-	--vp-c-brand-soft: #48f2;
+	--vp-c-brand-1: #005cc8;
+	--vp-c-brand-2: #004aa3;
+	--vp-c-brand-3: #0052b4;
 
 	--vp-home-hero-name-color: transparent;
-	--vp-home-hero-name-background: linear-gradient(45deg, #08f, #0f8);
+	--vp-home-hero-name-background: linear-gradient(135deg, #0066ee 0%, #00a870 100%);
+}
+
+.dark {
+	--vp-c-brand-1: #62b0ff;
+	--vp-c-brand-2: #8bc5ff;
+	--vp-c-brand-3: #62b0ff;
+
+	--vp-home-hero-name-background: linear-gradient(135deg, #2299ff 0%, #22ee99 100%);
+}
+
+/* Flat matte M3E MaterialShapes Cookie12Sided medallion framing the hero logo */
+.VPHero .image-bg {
+	border-radius: 0;
+	background-color: var(--m3-surface-container);
+	background-image: none;
+	filter: none;
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M43.28 5.96 C46.89 2.00 53.11 2.00 56.72 5.96 C59.11 8.58 62.82 9.58 66.20 8.50 C71.30 6.87 76.70 9.99 77.84 15.22 C78.60 18.69 81.31 21.40 84.78 22.16 C90.01 23.30 93.13 28.70 91.50 33.80 C90.42 37.18 91.42 40.89 94.04 43.28 C98.00 46.89 98.00 53.11 94.04 56.72 C91.42 59.11 90.42 62.82 91.50 66.20 C93.13 71.30 90.01 76.70 84.78 77.84 C81.31 78.60 78.60 81.31 77.84 84.78 C76.70 90.01 71.30 93.13 66.20 91.50 C62.82 90.42 59.11 91.42 56.72 94.04 C53.11 98.00 46.89 98.00 43.28 94.04 C40.89 91.42 37.18 90.42 33.80 91.50 C28.70 93.13 23.30 90.01 22.16 84.78 C21.40 81.31 18.69 78.60 15.22 77.84 C9.99 76.70 6.87 71.30 8.50 66.20 C9.58 62.82 8.58 59.11 5.96 56.72 C2.00 53.11 2.00 46.89 5.96 43.28 C8.58 40.89 9.58 37.18 8.50 33.80 C6.87 28.70 9.99 23.30 15.22 22.16 C18.69 21.40 21.40 18.69 22.16 15.22 C23.30 9.99 28.70 6.87 33.80 8.50 C37.18 9.58 40.89 8.58 43.28 5.96 Z' fill='%23000'/%3E%3C/svg%3E")
+		center / contain no-repeat;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M43.28 5.96 C46.89 2.00 53.11 2.00 56.72 5.96 C59.11 8.58 62.82 9.58 66.20 8.50 C71.30 6.87 76.70 9.99 77.84 15.22 C78.60 18.69 81.31 21.40 84.78 22.16 C90.01 23.30 93.13 28.70 91.50 33.80 C90.42 37.18 91.42 40.89 94.04 43.28 C98.00 46.89 98.00 53.11 94.04 56.72 C91.42 59.11 90.42 62.82 91.50 66.20 C93.13 71.30 90.01 76.70 84.78 77.84 C81.31 78.60 78.60 81.31 77.84 84.78 C76.70 90.01 71.30 93.13 66.20 91.50 C62.82 90.42 59.11 91.42 56.72 94.04 C53.11 98.00 46.89 98.00 43.28 94.04 C40.89 91.42 37.18 90.42 33.80 91.50 C28.70 93.13 23.30 90.01 22.16 84.78 C21.40 81.31 18.69 78.60 15.22 77.84 C9.99 76.70 6.87 71.30 8.50 66.20 C9.58 62.82 8.58 59.11 5.96 56.72 C2.00 53.11 2.00 46.89 5.96 43.28 C8.58 40.89 9.58 37.18 8.50 33.80 C6.87 28.70 9.99 23.30 15.22 22.16 C18.69 21.40 21.40 18.69 22.16 15.22 C23.30 9.99 28.70 6.87 33.80 8.50 C37.18 9.58 40.89 8.58 43.28 5.96 Z' fill='%23000'/%3E%3C/svg%3E")
+		center / contain no-repeat;
+}
+
+.VPHero .image-src {
+	padding: 40px;
+}
+
+@media (min-width: 640px) {
+	.VPHero .image-src {
+		padding: 52px;
+	}
+}
+
+@media (min-width: 960px) {
+	.VPHero .image-src {
+		padding: 64px;
+	}
 }
 
 /* Even out the tagline's line lengths instead of orphaning the last word */
@@ -21,6 +56,7 @@
 
 .VPHome .vp-doc h2 > span {
 	color: var(--vp-c-text-3);
+	font-weight: var(--m3-wt-medium);
 }
 
 .VPHome .vp-doc .sponsors {

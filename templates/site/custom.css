@@ -1,12 +1,25 @@
 /*
- * Your site's styling, loaded on every page. Override brand colors, the hero
- * gradient, or any default-theme variable here:
+ * Your site's styling, loaded on every page after LuauDocs's Material 3
+ * Expressive theme. Setting `--vp-c-brand-1` automatically tints the tonal
+ * surface ladder, active navigation pills, badges, and focus rings.
+ *
+ * All default-theme variables:
  * https://vitepress.dev/guide/extending-default-theme#customizing-css
  *
  * Delete this file and the next build stops loading it.
  */
 :root {
-	/* --vp-c-brand-1: #646cff; */
-	/* --vp-c-brand-2: #747bff; */
-	/* --vp-c-brand-3: #535bf2; */
+	/* --vp-c-brand-1: #2f54c6; */
+	/* --vp-c-brand-2: #2445ad; */
+	/* --vp-c-brand-3: #2f54c6; */
+
+	/* Override bundled Google Sans Flex or Fira Code VF: */
+	/* --vp-font-family-base: "Inter", sans-serif; */
+	/* --vp-font-family-mono: "JetBrains Mono", monospace; */
+}
+
+.dark {
+	/* --vp-c-brand-1: #9cb4ff; */
+	/* --vp-c-brand-2: #b4c7ff; */
+	/* --vp-c-brand-3: #7e9bff; */
 }

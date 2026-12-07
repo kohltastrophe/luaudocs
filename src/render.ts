@@ -1021,8 +1021,11 @@ export function emitDocs(
 		trails: apiTrails(accessTree),
 		apiIndex:
 			pages.length > 0
-				? renderApiIndex(accessTree, (md, page) =>
-						linkifyProse(md, page ? { ...options, currentPage: page } : options),
+				? renderApiIndex(
+						accessTree,
+						(md, page) =>
+							linkifyProse(md, page ? { ...options, currentPage: page } : options),
+						(page) => badgeMarkup(page.tags),
 					)
 				: undefined,
 		sidebar: apiSidebar(accessTree),

@@ -443,7 +443,12 @@ describe("re-exports, passthroughs, and nested sections", () => {
 		expect(direct.pages.get("Sample.md")!).toContain(
 			'### `Util` [<Badge type="info" text="Module" />](/api/Real)',
 		);
-		expect(direct.apiIndex).toContain("- [Sample](/api/Sample)\n    - [Real](/api/Real)");
+		expect(direct.apiIndex).toContain(
+			'<details class="luaudocs-tree-branch" open>\n<summary class="luaudocs-tree-row" data-access="Sample" title="Sample">\n\n<span class="luaudocs-tree-head">[Sample](/api/Sample){.luaudocs-tree-link}</span><span class="luaudocs-tree-count" aria-label="1 submodule">1</span>',
+		);
+		expect(direct.apiIndex).toContain(
+			'<span class="luaudocs-tree-row" data-access="Sample.Util" title="Sample.Util"><span class="luaudocs-tree-head">[Real](/api/Real){.luaudocs-tree-link} <code class="luaudocs-tree-access">Sample.Util</code></span>',
+		);
 
 		const nested = emitDocsFromJson(
 			modelJson([
@@ -959,12 +964,18 @@ describe("access-graph grouping and nav placement", () => {
 			"Sample > State > Query",
 			"Sample > Type",
 		]);
-		expect(regrouped.apiIndex).toContain("- [Sample](/api/Sample)");
 		expect(regrouped.apiIndex).toContain(
-			"    - [State](/api/State)\n        - [Query](/api/Query)",
+			'<summary class="luaudocs-tree-row" data-access="Sample" title="Sample">\n\n<span class="luaudocs-tree-head">[Sample](/api/Sample){.luaudocs-tree-link}</span>',
 		);
+		expect(regrouped.apiIndex).toContain(
+			'<summary class="luaudocs-tree-row" data-access="Sample.State" title="Sample.State">\n\n<span class="luaudocs-tree-head">[State](/api/State){.luaudocs-tree-link}</span><span class="luaudocs-tree-count" aria-label="1 submodule">1</span>',
+		);
+		expect(regrouped.apiIndex).toContain(
+			'<span class="luaudocs-tree-row" data-access="Sample.State.Query" title="Sample.State.Query"><span class="luaudocs-tree-head">[Query](/api/Query){.luaudocs-tree-link}</span>',
+		);
+		expect(regrouped.apiIndex).not.toContain('<code class="luaudocs-tree-access">');
 		expect(regrouped.apiIndex).toMatch(
-			/#region reference -->\n\n<nav class="luaudocs-tree" aria-label="API modules">/,
+			/#region reference -->\n\n<nav class="luaudocs-tree" aria-label="API modules" data-count="6">/,
 		);
 	});
 
@@ -1459,5 +1470,64 @@ describe("doc-model parse failures and signature-links runtime transformer", () 
 		);
 		expect(page).toContain("    -- see State:Connect");
 		expect(signatureLinks(page).filter((l) => l === "/api/State#connect")).toHaveLength(3);
+	});
+
+	it("collapses deep branches on large API trees (>16 nodes), counts descendants, and shows smart access paths", () => {
+		const submods = Array.from({ length: 16 }, (_, i) =>
+			mod(`src/client/sub${i}.luau`, `Sub${i}`, {
+				instancePath: ["App", "Client", `Sub${i}`],
+				doc: `Submodule ${i}.`,
+			}),
+		);
+		const emitted = emitDocsFromJson(
+			modelJson([
+				mod("src/init.luau", "App", {
+					entry: true,
+					doc: "Root app.",
+					reexports: [
+						reex("src/init.luau#reexport.Client", "Client", "src/client/init.luau"),
+						reex("src/init.luau#reexport.Alias", "Renamed", "src/aliased.luau"),
+						reex("src/init.luau#reexport.Kebab", "kebab-mod", "src/kebab.luau"),
+					],
+				}),
+				mod("src/client/init.luau", "Client", {
+					instancePath: ["App", "Client"],
+					doc: "Client namespace.",
+					reexports: submods.map((m, i) =>
+						reex(`src/client/init.luau#reexport.Sub${i}`, `Sub${i}`, m.id),
+					),
+				}),
+				mod("src/aliased.luau", "Aliased", {
+					instancePath: ["App", "Aliased"],
+					doc: "Exported under another name.",
+				}),
+				mod("src/kebab.luau", "kebab-mod", {
+					instancePath: ["App", "kebab-mod"],
+					doc: "Bracket-accessed export.",
+				}),
+				...submods,
+			]),
+			testConfig(),
+		);
+		const index = emitted.apiIndex!;
+		expect(index).toContain(
+			'<nav class="luaudocs-tree" aria-label="API modules" data-count="20" data-large>',
+		);
+		// Root branch stays open (depth 0) with 19 descendants; nested branch collapses (depth >= 1) with 16 descendants.
+		expect(index).toContain(
+			'<details class="luaudocs-tree-branch" open>\n<summary class="luaudocs-tree-row" data-access="App" title="App">\n\n<span class="luaudocs-tree-head">[App](/api/App){.luaudocs-tree-link}</span><span class="luaudocs-tree-desc">Root app.</span><span class="luaudocs-tree-count" aria-label="19 submodules">19</span>',
+		);
+		expect(index).toContain(
+			'<details class="luaudocs-tree-branch">\n<summary class="luaudocs-tree-row" data-access="App.Client" title="App.Client">\n\n<span class="luaudocs-tree-head">[Client](/api/Client){.luaudocs-tree-link}</span><span class="luaudocs-tree-desc">Client namespace.</span><span class="luaudocs-tree-count" aria-label="16 submodules">16</span>',
+		);
+		// Obvious paths omit inline access chip while exposing full data-access/title.
+		expect(index).toContain('data-access="App.Client.Sub0" title="App.Client.Sub0"');
+		expect(index).not.toContain('<code class="luaudocs-tree-access">App.Client</code>');
+		expect(index).not.toContain('<code class="luaudocs-tree-access">App.Client.Sub0</code>');
+		// Aliased and bracket-access exports emit inline access chips.
+		expect(index).toContain('<code class="luaudocs-tree-access">App.Renamed</code>');
+		expect(index).toContain(
+			'<code class="luaudocs-tree-access">App[&quot;kebab-mod&quot;]</code>',
+		);
 	});
 });

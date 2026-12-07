@@ -10,10 +10,28 @@ lastUpdated: false
 
 <!-- #region reference -->
 
-<nav class="luaudocs-tree" aria-label="API modules">
+<nav class="luaudocs-tree" aria-label="API modules" data-count="2">
 
-- [Tagged](/api/Tagged): Tag-torture fixture: every moonwave tag on a path from extractor to rendered page.
-    - [Widget](/api/Widget): A stateful widget.
+<ul>
+<li>
+<details class="luaudocs-tree-branch" open>
+<summary class="luaudocs-tree-row" data-access="Tagged" title="Tagged">
+
+<span class="luaudocs-tree-head">[Tagged](/api/Tagged){.luaudocs-tree-link}</span><span class="luaudocs-tree-desc">Tag-torture fixture: every moonwave tag on a path from extractor to rendered page.</span><span class="luaudocs-tree-count" aria-label="1 submodule">1</span>
+
+</summary>
+
+<ul>
+<li>
+
+<span class="luaudocs-tree-row" data-access="Tagged.Widget" title="Tagged.Widget"><span class="luaudocs-tree-head">[Widget](/api/Widget){.luaudocs-tree-link} <Badge type="info" text="ui" /></span><span class="luaudocs-tree-desc">A stateful widget.</span></span>
+
+</li>
+</ul>
+
+</details>
+</li>
+</ul>
 
 </nav>
 
