@@ -6,13 +6,13 @@ sidebar_position: 4
 
 # Overriding with Tags
 
-Tags in LuauDocs are overrides, not requirements. Reach for a tag only when your code can't express what you want documented. This page covers the most common tags. See [Reference: Tags](/guide/reference/tags) for all 24 Moonwave-compatible tags.
+Tags in LuauDocs are optional overrides. Reach for one only when your code doesn't already express what you want documented. This page covers the tags you'll use most often; see [Reference: Tags](/guide/reference/tags) for all 24 Moonwave-compatible tags.
 
-Tags sit inside a doc comment, and you can write prose before or after them.
+You can write prose above or below tags in the same comment block.
 
 ## Describing parameters and returns
 
-Since function signatures already carry parameter and return types, `@param`, `@return`, and `@error` exist to describe values:
+Your function signature already supplies parameter and return types, so `@param`, `@return`, and `@error` focus on explaining what each value means:
 
 ```luau
 --[[
@@ -26,9 +26,9 @@ Sends a request and waits for the response.
 function Http.get(url: string, retries: number?): Body
 ```
 
-Supplying a type in `@param url string -- ...` or `@return Body -- ...` overrides the annotated type in the rendered signature. `@return` tags match return values in order. Mismatched `@param` names or excess `@return` tags [emit a warning](/guide/reference/diagnostics#warnings).
+Adding a type (`@param url string -- ...` or `@return Body -- ...`) overrides the annotated type in the rendered signature. `@return` tags match return values in order. If a `@param` name doesn't match the signature or you list extra `@return` tags, LuauDocs [logs a warning](/guide/reference/diagnostics#warnings).
 
-In multi-line signatures, trailing `--` comments document parameters directly without `@param`:
+In multi-line signatures, trailing `--` comments document parameters without needing `@param`:
 
 ```luau
 function Http.get(
@@ -37,11 +37,11 @@ function Http.get(
 ): Body
 ```
 
-An `@param` for the same parameter overrides its trailing comment field by field. A type-only `@param retries number` replaces the type while keeping the trailing description.
+If you use both, `@param` overrides the trailing comment field by field. A type-only `@param retries number` swaps the type while keeping the trailing description.
 
-## Moving a member somewhere else
+## Moving a member {#moving-a-member-somewhere-else}
 
-Use `@within` to file a member or type under a different class or module:
+Use `@within` to place a member or type on a different class or module page:
 
 ```luau
 --[[
@@ -52,27 +52,27 @@ Formats a duration for display.
 local function formatDuration(seconds: number): string
 ```
 
-Use `@class Name` to declare a class that static analysis can't discover, and use `@prop`, `@function`, `@method`, `@type`, or `@interface` to declare individual items. See [Reference: Tags](/guide/reference/tags#placement). A doc block can have at most one placement tag (duplicates warn and are ignored), while `@within` combines with any placement tag.
+When static analysis can't discover a class or member on its own, declare it with `@class Name`, `@prop`, `@function`, `@method`, `@type`, or `@interface` (see [Reference: Tags](/guide/reference/tags#placement)). Put at most one placement tag in a doc block; duplicates warn and get ignored. `@within` works alongside any placement tag.
 
-## Hiding things
+## Hiding members {#hiding-things}
 
 ```luau
 --[[ @ignore ]]
 function M.experimentalThing() end
 ```
 
-- **`@ignore`** omits the item from the docs unconditionally.
-- **`@private`** marks the item private (hidden by default, or rendered with a badge when `[api] includePrivate = true`), overriding the [leading-underscore convention](/guide/how-it-works#private-members).
+- **`@ignore`** removes the item from the docs completely.
+- **`@private`** marks the item private (hidden by default, or shown with a badge when `[api] includePrivate = true`), overriding the [leading-underscore rule](/guide/how-it-works#private-members).
 
 ## Adding badges
 
-LuauDocs infers common behavioral badges directly from your code:
+LuauDocs detects common behavioral badges from your code automatically:
 
 - <Badge type="warning" text="Yields" /> when a function calls `task.wait`, `signal:Wait()`, a yielding engine method, or another yielding function across modules.
-- <Badge type="info" text="Server" class="luaudocs-server" />, <Badge type="info" text="Client" class="luaudocs-client" />, or <Badge type="info" text="Plugin" class="luaudocs-plugin" /> when code uses realm-specific remotes, services, Studio APIs, the `plugin` global, or a realm guard (`RunService:IsServer() and ...`).
-- <Badge type="info" text="Read Only" /> when a property's table is passed to `table.freeze` or its field is marked `read` in the table's own type (use `@readonly` when `read` lives on an imported type).
+- <Badge type="info" text="Server" class="luaudocs-server" />, <Badge type="info" text="Client" class="luaudocs-client" />, or <Badge type="info" text="Plugin" class="luaudocs-plugin" /> when code uses realm-specific remotes, services, Studio APIs, the `plugin` global, or a realm check (`RunService:IsServer() and ...`).
+- <Badge type="info" text="Read Only" /> when a table is passed to `table.freeze` or a field is marked `read` on the table's own type (add `@readonly` when `read` comes from an imported type).
 
-In `examples/Flux/Util/Queue.luau`, `push` uses `@since` while `pop` gets its `Yields` badge automatically from `task.wait()`:
+In `examples/Flux/Util/Queue.luau`, `push` sets `@since`, while `pop` gets its `Yields` badge automatically from `task.wait()`:
 
 ```luau [examples/Flux/Util/Queue.luau]
 --[[
@@ -99,9 +99,9 @@ end
 
 </Frame>
 
-Use `@yields`, `@server`, `@client`, or `@plugin` when static analysis can't see the behavior. Explicit realm tags replace detected realms. `@unreleased` and `@since` track versions, and `@tag name` adds a custom badge. Badges always render in a fixed order.
+Add `@yields`, `@server`, `@client`, or `@plugin` when static analysis can't see the behavior. Explicit realm tags replace detected realms. Use `@unreleased` and `@since` for version notes, and `@tag name` for custom badges. Badges always appear in a consistent order.
 
-`@deprecated` adds both a heading badge and a warning callout, as on `State:Destroy` (`@deprecated 2.0 -- states are collected once nothing references them`):
+`@deprecated` adds both a badge on the heading and a warning callout, like on `State:Destroy` (`@deprecated 2.0 -- states are collected once nothing references them`):
 
 <Frame label="Generated reference" link="/api/State#destroy">
 

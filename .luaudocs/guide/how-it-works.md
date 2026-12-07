@@ -1,16 +1,16 @@
 ---
 title: How It Works
-description: How LuauDocs finds your public surface and organizes your documentation site.
+description: How LuauDocs discovers your public API from source code and organizes your site.
 sidebar_position: 2
 ---
 
 # How It Works
 
-Instead of asking you to tag what is public, LuauDocs discovers your public surface from your code. That single rule decides which pages exist, what they're named, and how the sidebar is organized.
+Instead of asking you to tag everything you want documented, LuauDocs discovers your public API straight from your code. That single rule decides which pages exist, what they're named, and how the sidebar is organized.
 
 ## Your module's return value
 
-LuauDocs never executes your code. It parses the AST and evaluates top-level statements symbolically. It follows assignments, requires, type casts, and metatables to determine what your module's `return` statement produces. Whatever that returned value can reach is your public surface:
+LuauDocs never executes your code. It reads your module's top-level statements, following assignments, `require` calls, type casts, and metatables to trace what the module's `return` exposes. Everything reachable from that return value becomes public documentation:
 
 ```luau
 local M = {}
@@ -23,38 +23,32 @@ return M
 
 Two rules apply to `return`:
 
-- **Only top-level `return` statements count.** The evaluator ignores `return` statements inside `if` blocks or inner scopes.
-- **The return value must resolve to a table or a passthrough `require`.** When it can't (such as a call into another module or an unresolvable conditional), LuauDocs emits the [`surface-opaque`](/guide/reference/diagnostics#info) diagnostic.
+- **Only top-level `return` statements count.** Returns nested inside `if` blocks or inner scopes are ignored.
+- **The return value needs to resolve to a table or a `return require(...)` passthrough.** When it can't (such as calling a factory in another module or returning a dynamic conditional), LuauDocs logs a [`surface-opaque`](/guide/reference/diagnostics#info) notice.
 
 ## Private members
 
-A leading underscore marks a member as private and omits it from the site. Two exceptions stay public regardless of name: `export type` declarations and double-underscore metamethod functions (`__name`) that have a doc comment. Undocumented `__` functions are omitted.
+A leading underscore (`_helper`) marks a member as private and hides it from the site. Two exceptions stay public: `export type` declarations, and double-underscore metamethods (`__tostring`) that have a doc comment. Undocumented metamethods stay hidden.
 
-You can override this per member with [`@private` or `@ignore`](/guide/overriding-with-tags#hiding-things), or include private members across the entire site with [`[api] includePrivate`](/guide/configuration).
+You can override visibility per item with [`@private` or `@ignore`](/guide/overriding-with-tags#hiding-things), or include private members across the whole site with [`[api] includePrivate`](/guide/configuration).
 
-## What the extractor understands
+## What LuauDocs understands {#what-the-extractor-understands}
 
-Without any tags, the extractor discovers:
+Without any doc tags, LuauDocs picks up standard Luau and Roblox patterns directly from your source.
 
-- Table-literal members, including doc comments on individual fields.
-- `function M.f`, `function M:method`, `M.x = value`, and explicit-`self` methods `function M.f(self: M, ...)` (rendered as `M:f(...)`).
-- `__index` class idioms, `setmetatable(M, { __index = Proto })` delegation, and `table.freeze` wrappers. This includes classes kept on unreturned local tables when attached by a constructor (`setmetatable(_, Impl)`) or a metatable type (`typeof(setmetatable(_, Impl))` or `setmetatable<_, typeof(Impl)>`). Bare `setmetatable<D, M>` isn't recognized as a class type.
-- Cast types (`:: T`) and container type annotations. Unannotated or `:: any` properties inherit their field type and doc comment from the owning table's type annotation, and `Key: typeof(require(...))` fields synthesize module mounts.
-- Re-exported requires, lazy loader functions (`function M.sub() return require(...) end`), and member imports (`isState = State.isState`).
-- Conditional mounts (`if IsClient then M.UI = require(...) end` and `RunService:IsServer() and require(...)`).
-- String requires (`./x` and `@self/x`, which fall back to the Rojo tree when no sibling file matches on disk, plus `@alias/x` via `.luaurc`) and runtime aliases (`@lute/fs`, `@lune/net`) configured under [`[source.aliases]`](/guide/configuration#source-aliases).
-- Roblox instance requires (`script.Parent.X`, `:WaitForChild("X")`), including Rojo `*.project.json` mounts and nested project files.
-- Behavioral badges inferred from code for yielding functions, realm-restricted calls (server, client, or plugin), realm-guarded properties, and `table.freeze` or `read`-typed properties. See [Adding badges](/guide/overriding-with-tags#adding-badges).
-- Property types inferred from assigned values when unannotated (see [Property types come from the value](#property-types-come-from-the-value)).
-- Parameter descriptions from trailing comments in multi-line signatures.
+**Members, classes, and types.** It recognizes table-literal fields (including their own doc comments), `function M.f`, `function M:method`, `M.x = value`, and explicit-`self` methods (`function M.f(self: M, ...)`, shown as `M:f(...)`). It also understands `__index` tables, `setmetatable(M, { __index = Proto })` delegation, and `table.freeze` wrappers. Classes kept on unreturned local tables are picked up when attached by a constructor (`setmetatable(_, Impl)`) or metatable type (`typeof(setmetatable(_, Impl))` or `setmetatable<_, typeof(Impl)>`), though bare `setmetatable<D, M>` isn't treated as a class type. Type casts (`:: T`) and table type annotations fill in unannotated or `:: any` fields (including their doc comments), and `Key: typeof(require(...))` fields act like mounted modules.
 
-Unresolved requires emit [`require-unresolved`](/guide/reference/diagnostics#warnings) instead of failing silently.
+**Requires and re-exports.** LuauDocs follows direct re-exports, lazy loaders (`function M.sub() return require(...) end`), member imports (`isState = State.isState`), and realm-guarded mounts (`if IsClient then M.UI = require(...) end` or `RunService:IsServer() and require(...)`). It resolves string requires (`./x`, `@self/x` with Rojo fallback, `@alias/x` via `.luaurc`), runtime aliases (`@lute/fs`, `@lune/net`) configured under [`[source.aliases]`](/guide/configuration#source-aliases), and Roblox instance paths (`script.Parent.X`, `:WaitForChild("X")`) including Rojo `*.project.json` trees.
+
+**Inferred metadata.** Behavioral badges come straight from yielding calls, realm guards, and `table.freeze` ([Adding badges](/guide/overriding-with-tags#adding-badges)). Property types are inferred from unambiguous assigned values ([below](#property-types-come-from-the-value)), and trailing `--` comments in multi-line signatures document parameters automatically.
+
+If a `require` target can't be resolved, LuauDocs reports [`require-unresolved`](/guide/reference/diagnostics#warnings) instead of silently skipping it.
 
 ## Access paths, not folders
 
-Every surfaced module gets an **access path**, which is the expression a caller writes to reach it (`Flux.Util.Queue`), regardless of where the file sits on disk. A module reachable by multiple paths uses the shortest one.
+Every public module gets an **access path**: the expression a caller writes to reach it (`Flux.Util.Queue`), regardless of where the file sits on disk. When a module is reachable in more than one way, LuauDocs uses the shortest path.
 
-This site's [example library](/api/) renders its access tree directly on the API index:
+This site's [example library](/api/) displays that access tree on the API index:
 
 <Frame label="Generated reference" link="/api/">
 
@@ -62,19 +56,19 @@ This site's [example library](/api/) renders its access tree directly on the API
 
 </Frame>
 
-`Queue` sits under `Util` because callers reach it as `Flux.Util.Queue`, not because its file is `examples/Flux/Util/Queue.luau`.
+`Queue` sits under `Util` because callers write `Flux.Util.Queue`, not because its file happens to live at `examples/Flux/Util/Queue.luau`.
 
 ## The API sidebar
 
-The sidebar mirrors the access tree. It starts with an **Overview** link to `/api/`, followed by a section for each entry module that exposes submodules, and ends with a **Reference** section for standalone modules. A single-module library shows **Overview** followed by **Reference**.
+The sidebar follows the same access tree. It opens with an **Overview** link to `/api/`, groups each entry module that exposes submodules, and ends with a **Reference** section for standalone modules. A single-module library shows **Overview** followed by **Reference**.
 
-`Flux.Util.Queue` places [`Queue`](/api/Queue) inside the **Util** group under **Flux**, where clicking **Util** opens the [Util](/api/Util) page. Breadcrumbs at the top of each page trace the same hierarchy (`Home › Overview › Flux › Util` on [Queue](/api/Queue)).
+Because `Queue` is reached as `Flux.Util.Queue`, [`Queue`](/api/Queue) sits inside the **Util** group under **Flux**, and clicking **Util** opens the [Util](/api/Util) page. Breadcrumbs at the top of each page trace the same path (`Home › Overview › Flux › Util` on [Queue](/api/Queue)).
 
-The API sidebar takes no configuration. There are no settings to reorder, pin, or rename API sidebar groups because the sidebar always reflects what your code exposes.
+The API sidebar needs no configuration. There are no settings to reorder, pin, or rename groups because the sidebar always reflects what your code exposes.
 
 ## Re-exports and internals
 
-**Re-exports render inline** on the exposing page. A mounted module renders as a property that links to its page and carries a <Badge type="info" text="Module" /> badge. A member import (`isState = State.isState`) renders a full entry under the exposed name with a <Badge type="info" text="from State" /> badge linked to its definition.
+**Re-exports appear inline** on the page that exposes them. A mounted module shows up as a property linking to its page with a <Badge type="info" text="Module" /> badge. A re-exported member (`isState = State.isState`) gets a full entry under its exposed name with a <Badge type="info" text="from State" /> badge linking back to its definition.
 
 In `Util/init.luau`, `Util.Queue = Queue` produces:
 
@@ -86,11 +80,11 @@ In `Util/init.luau`, `Util.Queue = Queue` produces:
 
 On the root module, [`Flux.isState`](/api/Flux#isstate) carries its <Badge type="info" text="from State" /> badge.
 
-If a module has doc comments but isn't exposed on the public surface, LuauDocs files it by project structure instead. It uses the Rojo tree when `default.project.json` (or [`[source] projectFile`](/guide/configuration)) is present, or the folder layout otherwise.
+If a module has doc comments but isn't reached from any public return, LuauDocs organizes it by project layout instead. It uses your Rojo tree when `default.project.json` (or [`[source] projectFile`](/guide/configuration)) is present, or your folder layout otherwise.
 
 ## Types get their own entries
 
-Every `export type` (and any local type referenced by a documented signature) gets a dedicated entry. Field descriptions come from doc comments or trailing `--` comments. Re-exported type aliases (`export type T = Other.T`) expand the origin type's definition and fields automatically.
+Every `export type`, along with any local type used in a public signature, gets its own entry. Field descriptions come from doc comments or trailing `--` comments. Re-exported aliases (`export type T = Other.T`) automatically show the original type's definition and fields.
 
 ```luau [examples/Flux/Util/Queue.luau]
 --[[ A first-in, first-out queue. ]]
@@ -108,11 +102,11 @@ export type Queue<T> = typeof(setmetatable(
 
 </Frame>
 
-Type references in signatures link to their declaration. Roblox types (`CFrame`, `Instance`, enums) link to Creator Documentation (controlled by [`[api] linkRobloxTypes`](/guide/configuration)). Types reached through a [runtime alias](/guide/configuration#source-aliases) (`fs.File`) link to the runtime's documentation or remote doc model.
+Type references in signatures link to their definitions. Roblox types (`CFrame`, `Instance`, enums) link to Creator Documentation (toggle with [`[api] linkRobloxTypes`](/guide/configuration)), and types from a [runtime alias](/guide/configuration#source-aliases) (`fs.File`) link to that runtime's docs or published doc model.
 
 ## Property types come from the value
 
-When a property has no explicit annotation, LuauDocs infers its type from unambiguous right-hand expressions:
+When a property has no type annotation, LuauDocs infers its type from clear right-hand values:
 
 ```luau
 Settings.IsClient = RunService:IsClient() -- boolean
@@ -123,21 +117,21 @@ Settings.changed = Signal.new() -- Signal, from what Signal.new returns
 Settings.tags = { "ui", "theme" } -- { string }
 ```
 
-Cross-module calls (`Signal.new()`) inherit the callee's annotated return type and link to its declaration.
+Cross-module calls like `Signal.new()` pick up the callee's return type and link to its definition.
 
-Non-boolean expressions guarded by `RunService:IsServer()` or `RunService:IsClient()` get both a realm badge and an optional type:
+Values guarded by `RunService:IsServer()` or `RunService:IsClient()` get both a realm badge and an optional type:
 
 ```luau
 Store.folder = RunService:IsServer() and script:WaitForChild("Storage")
--- the entry reads: folder [Server], Store.folder: Instance?
+-- renders as: folder [Server], Store.folder: Instance?
 ```
 
-The guard adds <Badge type="info" text="Server" class="luaudocs-server" /> (even when guarded through a local variable) and marks the inferred type optional (`Instance?`). Boolean predicates (`IS_PRIVATE = RunService:IsServer() and game.PrivateServerId ~= ""`) keep their `boolean` type without a realm badge.
+The guard adds <Badge type="info" text="Server" class="luaudocs-server" /> (even through a local variable) and makes the type optional (`Instance?`). Boolean checks (`IS_PRIVATE = RunService:IsServer() and game.PrivateServerId ~= ""`) stay `boolean` without a realm badge.
 
-Exposing one table under two names in the same module (`Z.boolean = Z.bool`) documents the container under the first name and renders the second as a property linked to the first.
+If a module exposes the same table under two names (`Z.boolean = Z.bool`), LuauDocs documents it under the first name and lists the second as a property linking to the first.
 
-Ambiguous expressions (`a + b`, `script.Name`) stay untyped unless you annotate the variable, add a `:: cast`, annotate the owning table type, or write a `@prop name Type` tag.
+Ambiguous expressions (`a + b`, `script.Name`) stay untyped unless you add an annotation, a `:: cast`, a table type annotation, or a `@prop name Type` tag.
 
 ## Where to go from here
 
-See [Writing Doc Comments](/guide/writing-doc-comments) for adding prose and cross-references, and [Overriding with Tags](/guide/overriding-with-tags) for overriding inferred behavior.
+Head to [Writing Doc Comments](/guide/writing-doc-comments) for prose and automatic cross-references, or [Overriding with Tags](/guide/overriding-with-tags) when you need to adjust what LuauDocs infers.

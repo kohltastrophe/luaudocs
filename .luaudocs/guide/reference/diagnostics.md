@@ -6,76 +6,76 @@ sidebar_position: 4
 
 # Diagnostics
 
-Extraction never fails silently. Unresolved or malformed constructs emit structured diagnostics:
+LuauDocs reports unresolved references and malformed tags instead of failing silently:
 
 ```
 src/Widget.luau:42: warning[orphaned-within]: @within Panel: no class or module with that name
 ```
 
-`luaudocs build --emit-only` prints all diagnostics without running VitePress, and `--strict` fails the build on any warning.
+Run `luaudocs build --emit-only` to check all diagnostics without running VitePress, or add `--strict` to fail the build on warnings.
 
-Extractor diagnostics carry a file location and code. Renderer and site-sync warnings apply to the site as a whole (without a source file or code) and also count toward `--strict`.
+Source diagnostics include a file, line number, and code. Site-wide warnings from rendering and file sync don't point to a single source line, and they also fail builds under `--strict`.
 
 ## Severity levels
 
-- **`error`**: fails the build. Valid module pages are still emitted and existing pages and navigation stay on disk, but stale-page cleanup and VitePress are skipped and the CLI exits nonzero.
+- **`error`**: fails the build. Valid pages are still written and existing navigation stays intact, but cleanup and VitePress are skipped and the CLI exits nonzero.
 - **`warning`**: printed to `stderr`. Exits nonzero only under `--strict`.
-- **`info`**: printed dimmed. Never affects the exit code, even under `--strict`.
+- **`info`**: printed dimmed. Never fails the build, even under `--strict`.
 
 ## Errors
 
-| Code             | What it means                                                                                                                              |
-| :--------------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
-| `parse-error`    | A file in the module graph could not be read or parsed (syntax error or deleted file).                                                     |
-| `extract-failed` | The symbolic evaluator hit an internal error analyzing a module. Please [report it](https://github.com/kohltastrophe/luaudocs/issues).     |
+| Code             | What it means and how to fix it                                                                                                                          |
+| :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parse-error`    | A module couldn't be read or parsed. Fix the Luau syntax error or check that the file still exists.                                                      |
+| `extract-failed` | LuauDocs hit an internal error while analyzing a module. Please [open an issue](https://github.com/kohltastrophe/luaudocs/issues) with the file.         |
 
 ## Warnings
 
-| Code                     | What it means                                                                                                          |
-| :----------------------- | :--------------------------------------------------------------------------------------------------------------------- |
-| `require-unresolved`     | A surfaced require target could not be resolved (missing file, unknown `.luaurc` alias, path outside the project, or top-level dynamic assignment such as `M.Sub = require(target)`). Dynamic helper parameters inside functions (`return require(mod)`) do not warn, and runtime aliases (`@lute`, `@lune`, or [`[source.aliases]`](/guide/configuration#source-aliases)) are treated as external. |
-| `orphaned-within`        | `@within Name` names no known class or module.                                                                         |
-| `duplicate-within`       | Two members collide under the same name after `@within` relocation. The second is dropped.                             |
-| `duplicate-class`        | Two blocks in one module declare `@class` with the same name. The duplicate is dropped (see also [Info](#info)).       |
-| `duplicate-external`     | Two `@external` tags map the same name. The first wins.                                                                |
-| `duplicate-type`         | A type name is declared more than once in a module. The exported (or first) declaration is kept.                       |
-| `param-mismatch`         | `@param name` doesn't match any parameter in the function signature.                                                   |
-| `return-count-mismatch`  | More `@return` tags than return values in the signature.                                                               |
-| `duplicate-member`       | Two definitions resolve to the same member ID in one container. The later definition is dropped.                       |
-| `malformed-tag`          | A tag requiring a name or URL was written without one (such as a bare `@param`).                                       |
-| `unknown-tag-arg`        | A flag tag (such as `@yields`) was given an unexpected argument.                                                       |
-| `duplicate-placing-tag`  | Multiple placement tags appear in one doc block (`@class` and `@prop`). The first wins.                                |
-| `undocumented`           | A public member, class, or exported type has no doc comment (emitted when [`[api] reportUndocumented`](/guide/configuration) is enabled). |
+| Code                     | What it means and how to fix it                                                                                                                                                                                                                                                                |
+| :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `require-unresolved`     | A public `require` couldn't be resolved (missing file, unknown `.luaurc` alias, path outside the project, or a dynamic top-level require like `M.Sub = require(target)`). Fix the path, add the alias in `.luaurc` or [`[source.aliases]`](/guide/configuration#source-aliases), or declare it with tags. Dynamic helper parameters inside functions (`return require(mod)`) don't warn, and `@lute`/`@lune` aliases are built in. |
+| `orphaned-within`        | `@within Name` doesn't match any known class or module. Check the spelling or declare `@class Name`.                                                                                                                                                                                           |
+| `duplicate-within`       | Two members ended up with the same name after `@within` moved them. Rename one or remove the duplicate tag.                                                                                                                                                                                    |
+| `duplicate-class`        | Two blocks in one module declare `@class` with the same name. The second is dropped; remove the duplicate block (see also [Info](#info)).                                                                                                                                                      |
+| `duplicate-external`     | Two `@external` tags register the same name. The first wins; remove the extra tag.                                                                                                                                                                                                             |
+| `duplicate-type`         | A type name is declared more than once in one module. The exported (or first) declaration wins; rename or remove the duplicate.                                                                                                                                                                |
+| `param-mismatch`         | `@param name` doesn't match any parameter in the function signature. Match the parameter name in your signature.                                                                                                                                                                               |
+| `return-count-mismatch`  | There are more `@return` tags than return values in the function signature. Remove the extra tag or update the return type.                                                                                                                                                                    |
+| `duplicate-member`       | Two definitions share the same member name in one module or class. The second is dropped; rename one or hide it with `@ignore`.                                                                                                                                                                |
+| `malformed-tag`          | A tag that expects a name or URL is missing it (such as a bare `@param`). Add the required argument.                                                                                                                                                                                           |
+| `unknown-tag-arg`        | A flag tag like `@yields` received an unexpected argument. Remove the extra text after the tag.                                                                                                                                                                                                |
+| `duplicate-placing-tag`  | One doc block has multiple placement tags (such as `@class` and `@prop`). Only the first applies; keep one per block.                                                                                                                                                                          |
+| `undocumented`           | A public member, class, or exported type has no doc comment (emitted when [`[api] reportUndocumented`](/guide/configuration) is enabled). Add a doc comment or mark it `@private`/`@ignore`.                                                                                                   |
 
 ## Info
 
-| Code                     | What it means                                                                                                          |
-| :----------------------- | :--------------------------------------------------------------------------------------------------------------------- |
-| `surface-opaque`         | A module's return value could not be evaluated statically. See [Nothing was generated](/guide/reference/troubleshooting#nothing-was-generated). |
-| `orphaned-doc-block`     | A doc comment with tags (`@param`, `@within`) sits above no statement. Plain prose comments are ignored.               |
-| `unresolved-reexport`    | A re-export targets a symbol its source module doesn't document.                                                       |
-| `require-nonmodule`      | A surfaced require resolved to a Folder or non-module path (`script.Parent.Assets`), leaving no module script to follow. |
-| `duplicate-class`        | A floating `@class` names a class that already exists. Members aimed at that name merge into the existing class.       |
-| `ignored-tag`            | `@__index`, accepted for Moonwave compatibility and ignored.                                                           |
-| `unreached-types`        | An unexposed module (such as an internal `types.luau`) exports types never referenced by a documented signature. Add the module to `[source] entries`, move types with `@within`, or re-export them (`export type Hook = types.Hook`). |
+| Code                     | What it means and how to fix it                                                                                                                                                                                                                    |
+| :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `surface-opaque`         | LuauDocs couldn't trace a module's `return` to a table. Return the table directly or use `@class`/`@within`. See [Nothing was generated](/guide/reference/troubleshooting#nothing-was-generated).                                                  |
+| `orphaned-doc-block`     | A doc comment containing tags (`@param`, `@within`) isn't attached to any statement. Move it right above its target (plain prose comments don't trigger this).                                                                                    |
+| `unresolved-reexport`    | A re-export points to a symbol that isn't documented in its source module. Check that the symbol is public in the target module.                                                                                                                   |
+| `require-nonmodule`      | A public `require` points to a Folder or non-module path (`script.Parent.Assets`), so there's no module script to follow.                                                                                                                          |
+| `duplicate-class`        | A standalone `@class` matches an existing class; members targeting that name merge into it.                                                                                                                                                        |
+| `ignored-tag`            | `@__index` was accepted for Moonwave compatibility and ignored. Safe to remove.                                                                                                                                                                    |
+| `unreached-types`        | An unexposed module (like an internal `types.luau`) exports types never used in any public signature. Add the module to `[source] entries`, move the types with `@within`, or re-export them (`export type Hook = types.Hook`).                    |
 
 ## Renderer warnings
 
 Prefixed with `renderer:`:
 
-| Message                                            | What it means                                                                                             |
-| :------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
-| `page name collision`                              | Two modules share a page slug. The second gets a numbered slug and a parent-qualified title (`Defaults (Flux)`). |
-| `ambiguous reference name dropped from link table` | A `[Ref]` name matches two equal-standing targets (modules outrank same-named types without warning). Qualify the reference (`[Module.State]`) or rename. |
-| `aliases.<name>: could not load its doc model`     | A [`[source.aliases]`](/guide/configuration#source-aliases) `model` URL or path could not be loaded, so links fall back to module pages. Counts toward `--strict`. |
+| Message                                            | What it means and how to fix it                                                                                                                                                                        |
+| :------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `page name collision`                              | Two modules share the same page slug. LuauDocs gives the second a numbered slug and a qualified title (`Defaults (Flux)`); rename one module if you want cleaner URLs.                                |
+| `ambiguous reference name dropped from link table` | A `[Ref]` name matches two targets of equal priority (modules outrank same-named types without warning). Qualify the reference (`[Module.State]`) to link it.                                          |
+| `aliases.<name>: could not load its doc model`     | A [`[source.aliases]`](/guide/configuration#source-aliases) `model` URL or path couldn't be loaded, so links fall back to module pages. Check the URL/path or network access. Counts toward `--strict`. |
 
 ## Site-sync warnings
 
-Emitted during site file synchronization (all count toward `--strict`):
+Emitted while updating generated site files (all count toward `--strict`):
 
-| Message                                                                                          | What it means                                                                                                        |
-| :----------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------- |
-| `[docs] changelog is enabled but CHANGELOG.md was not found`                                     | `[docs] changelog = true` is set, but `CHANGELOG.md` is missing.                                                     |
-| `[docs] includeReadme is enabled but README.md was not found`                                    | `[docs] includeReadme = true` is set, but `README.md` is missing.                                                    |
-| `index.md includes .vitepress/generated/readme.md, which only [docs] includeReadme = true keeps` | Custom `index.md` includes `.vitepress/generated/readme.md` while `includeReadme` is disabled.                       |
-| `README.md links …, which the generated site does not serve`                                     | A relative link in `README.md` points outside the docs directory and `[repo] url` is unset or can't reach it.        |
+| Message                                                                                          | What it means and how to fix it                                                                                                         |
+| :----------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
+| `[docs] changelog is enabled but CHANGELOG.md was not found`                                     | Add a `CHANGELOG.md` at the repo root, or set `[docs] changelog = false`.                                                               |
+| `[docs] includeReadme is enabled but README.md was not found`                                    | Add a `README.md` at the repo root, or remove `[docs] includeReadme = true`.                                                            |
+| `index.md includes .vitepress/generated/readme.md, which only [docs] includeReadme = true keeps` | Set `[docs] includeReadme = true` in `luaudocs.toml`, or remove the include from `index.md`.                                            |
+| `README.md links …, which the generated site does not serve`                                     | Set `[repo] url` so LuauDocs can rewrite relative links to GitHub, or update the link in `README.md` to point to a docs page.           |

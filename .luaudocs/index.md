@@ -4,7 +4,7 @@ layout: home
 hero:
   name: "LuauDocs"
   text: "No tags. Real types. One command."
-  tagline: "Generates VitePress documentation sites from your Luau source code. Evaluates what your modules return, reads your type annotations and doc comments directly, and links every type to its definition."
+  tagline: "Turn your Luau library into a searchable documentation site. LuauDocs reads what your modules return, pulls signatures from your type annotations, and links every type to its definition."
   image:
     src: /logo.svg
     alt: LuauDocs
@@ -47,7 +47,7 @@ end
 return Flux
 ```
 
-LuauDocs parses your module and symbolically evaluates its top-level `return` statement. Everything reachable from that return value becomes your public API reference, while local helpers and `_`-prefixed members stay private automatically.
+LuauDocs reads your source code and traces what each module's top-level `return` exposes. Everything reachable from that return value becomes part of your public API reference, while local helpers and `_`-prefixed members stay private automatically.
 
 ## Real types <span>linked everywhere</span>
 
@@ -59,7 +59,7 @@ LuauDocs parses your module and symbolically evaluates its top-level `return` st
 
 </Frame>
 
-Signatures come straight from your Luau annotations, so you never duplicate parameter or return types in `@param` and `@return` tags. Referenced types link to their declarations, `[State:Connect]` resolves to [its method entry](/api/State#connect), and behavioral badges like `Yields` and `Server` are inferred from your code.
+Signatures come straight from your Luau type annotations, so you never repeat parameter or return types in `@param` and `@return` tags. Referenced types link to their definitions, `[State:Connect]` resolves to [its method entry](/api/State#connect), and badges like `Yields` and `Server` come straight from your code.
 
 ## One command <span>for humans and agents</span>
 
@@ -72,23 +72,20 @@ Signatures come straight from your Luau annotations, so you never duplicate para
 - [`Flux.isState(value: any): boolean`](examples/Flux/State.luau#L20-L22): [from State] Reports whether `value` is a state.
 ```
 
-Run `luaudocs dev` to preview a searchable VitePress site with live reload, or `luaudocs llms` to write a compact `llms.txt` index linking every guide and public symbol to its `file:line` declaration. For custom tooling, run `luaudocs build --model model.json` to export your full API as JSON.
+Run `luaudocs dev` to preview a searchable docs site with live reload, or run `luaudocs llms` to generate a compact `llms.txt` index linking every guide and public symbol to its exact `file:line` in your repository. If you're building custom tooling, `luaudocs build --model model.json` exports the full API as JSON.
 
-## Batteries Included
+## What else you get
 
-LuauDocs handles the full documentation workflow out of the box:
+LuauDocs handles the whole documentation workflow without boilerplate config or doc tags:
 
-- **Symbolic Discovery:** Evaluates your module's [`return` value](/guide/how-it-works) to find public functions, classes, properties, and re-exports without doc tags.
-- **Automatic Badges:** Infers [`Yields`, `Server`, `Client`, `Plugin`, and `Read Only`](/guide/overriding-with-tags#adding-badges) badges directly from function bodies, `RunService` guards, and `table.freeze`.
-- **Linked Signatures:** Reads [types from your annotations](/guide/how-it-works#types-get-their-own-entries) and links project types, [cross-site dependencies](/guide/configuration#source-aliases), and Roblox datatypes.
-- **Access-Path Navigation:** Organizes the [API sidebar and breadcrumbs](/guide/how-it-works#access-paths-not-folders) around the expression callers write (`Flux.Util.Queue`) rather than folder paths.
-- **Moonwave Compatible:** Supports all [24 Moonwave tags](/guide/reference/tags) as overrides and [migrates your existing config, guides, and static assets](/guide/migrating-from-moonwave) in one command.
-- **Coding Agents & JSON Model:** Generates [`llms.txt` indexes](/guide/coding-agents) with `file:line` source links and exports your full API as a [JSON doc model](/guide/reference/doc-model).
-- **Rich Guides & Embeds:** Write guides with [tabs, admonitions, inline highlighting, and `<Frame>` embeds](/guide/reference/markup) that pull live entries from your generated API pages.
+- **Navigation that matches your API.** The [sidebar and breadcrumbs](/guide/how-it-works#access-paths-not-folders) mirror how callers actually access modules (`Flux.Util.Queue`) instead of your folder layout. Project types, [external dependencies](/guide/configuration#source-aliases), and Roblox datatypes all link automatically.
+- **Badges inferred from code.** [`Yields`, `Server`, `Client`, `Plugin`, and `Read Only`](/guide/overriding-with-tags#adding-badges) badges are detected from function bodies, `RunService` checks, and `table.freeze`.
+- **Drop-in Moonwave support.** All [24 Moonwave tags](/guide/reference/tags) work as optional overrides, and `luaudocs init --from-moonwave` [migrates your existing config, guides, and assets](/guide/migrating-from-moonwave) in place.
+- **Rich guides and agent indexes.** Write guides with [tabs, callouts, inline highlighting, and `<Frame>` embeds](/guide/reference/markup) that pull live entries from your API pages, and ship [`llms.txt`](/guide/coding-agents) plus a [JSON doc model](/guide/reference/doc-model).
 
 ## Quick Start
 
-Requires [Node.js](https://nodejs.org/en/download) 22.12 or newer. LuauDocs automatically downloads, verifies, and caches a pinned [Lute](https://github.com/luau-lang/lute) binary on first run.
+You need [Node.js](https://nodejs.org/en/download) 22.12 or newer. On first run, LuauDocs downloads, verifies, and caches the [Lute](https://github.com/luau-lang/lute) binary it uses to read Luau code.
 
 ```bash
 npm i -g luaudocs
@@ -96,9 +93,9 @@ cd my-luau-library
 luaudocs dev
 ```
 
-If you're migrating from [Moonwave](https://github.com/evaera/moonwave), run `luaudocs init --from-moonwave` before `dev` to convert your project in place.
+Migrating from [Moonwave](https://github.com/evaera/moonwave)? Run `luaudocs init --from-moonwave` first to convert your project in place.
 
-Read the **[Getting Started](/guide/getting-started)** guide or browse the **[Example API](/api/)** generated from [`examples/Flux`](https://github.com/kohltastrophe/luaudocs/tree/main/examples/Flux).
+Continue to **[Getting Started](/guide/getting-started)** or browse the **[Example API](/api/)** built from [`examples/Flux`](https://github.com/kohltastrophe/luaudocs/tree/main/examples/Flux).
 
 ## Sponsors
 

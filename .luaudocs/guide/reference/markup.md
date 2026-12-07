@@ -28,7 +28,7 @@ Supported kinds are `info`, `tip`, `warning`, `danger`, and `details` (a collaps
 
 ## Tabs
 
-`<Tabs>` and `<TabItem>` convert into VitePress tab strips. Tab titles come from `label` (or `value`), the first tab is active unless another tab sets `default`, and tabs can hold both prose and code (known filenames or tool names such as `npm` or `wally.toml` show their icon):
+`<Tabs>` and `<TabItem>` turn into VitePress tab strips. Each tab's title comes from `label` (or `value`), and the first tab is active unless another sets `default`. Tabs can hold both prose and code, and common tool names or filenames like `npm` or `wally.toml` display their icon automatically:
 
 ````mdx
 <Tabs>
@@ -72,12 +72,12 @@ When every tab is a single code block, VitePress's `::: code-group` is more conc
 
 ## Frames
 
-`<Frame>` draws a labeled border around embedded output (such as a slice of a generated `/api/` page):
+`<Frame>` wraps embedded output (like a snippet from a generated `/api/` page) in a tinted card with an optional label pill:
 
 ```mdx
 <Frame label="Generated reference" link="/api/Queue#new">
 
-Anything markdown, including an include pulling in one of your own API pages.
+Any Markdown content, including an include pulling from one of your generated API pages.
 
 </Frame>
 ```
@@ -92,7 +92,7 @@ renders as:
 
 | Attribute | Effect                                                                              |
 | :-------- | :---------------------------------------------------------------------------------- |
-| `label`   | Caption on the top border (omitted when unset).                                     |
+| `label`   | Pill caption at the top of the frame (omitted when unset).                          |
 | `link`    | Turns `label` into a link with a trailing arrow (requires `label`).                 |
 
 Place `<Frame>` and `</Frame>` on their own lines. Frames don't nest. Headings inside a frame are excluded from the "On this page" outline and don't get permalinks of their own.
@@ -115,14 +115,14 @@ renders as:
 
 Reads the live registry <Badge type="info" text="Server" class="luaudocs-server" />, and is still <Badge type="warning" text="Unreleased" />.
 
-In doc comments, prefer [badge tags](/guide/reference/tags#flags) (`@since`, `@unreleased`, `@tag`) to badge the member heading in a fixed order. Use `<Badge>` for inline prose or guide pages. On headings, always use the self-closing form (`### Connect <Badge text="new" />`) so the heading's URL slug excludes the badge text.
+In doc comments, prefer [badge tags](/guide/reference/tags#flags) (`@since`, `@unreleased`, `@tag`) so heading badges stay in a consistent order. Use `<Badge>` for inline prose or guide pages. On headings, always write the self-closing form (`### Connect <Badge text="new" />`) so the badge text stays out of the heading's URL anchor.
 
 ## Code highlighting
 
-Fenced ` ```luau ` blocks and unlabeled code fences highlight as Luau automatically. For inline code spans, append `{luau}` (or `{lua}`):
+Fenced ` ```luau ` blocks and unlabeled code fences highlight as Luau automatically. To highlight inline code spans, append `{luau}` (or `{lua}`):
 
 ```markdown
 Call `Flux.state(0)`{luau} to create a signal.
 ```
 
-Renders as: Call `Flux.state(0)`{luau} to create a signal. Any other `{...}` suffix passes through to VitePress's standard attribute syntax (`{#id}`, `{.class}`).
+Renders as: Call `Flux.state(0)`{luau} to create a signal. Other `{...}` suffixes pass through to VitePress's attribute syntax (`{#id}`, `{.class}`).

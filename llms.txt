@@ -10,7 +10,7 @@ Keep it current: after changing the public surface, a doc comment, or a guide, r
 ## Guides
 
 - [Getting Started](.luaudocs/guide/getting-started.md): Install LuauDocs and build a browsable documentation site for your Luau library.
-- [How It Works](.luaudocs/guide/how-it-works.md): How LuauDocs finds your public surface and organizes your documentation site.
+- [How It Works](.luaudocs/guide/how-it-works.md): How LuauDocs discovers your public API from source code and organizes your site.
 - [Writing Doc Comments](.luaudocs/guide/writing-doc-comments.md): Write prose descriptions and automatic symbol cross-references for your Luau API.
 - [Overriding with Tags](.luaudocs/guide/overriding-with-tags.md): Override inferred types, placement, visibility, and badges with Moonwave-compatible tags.
 - [Configuration](.luaudocs/guide/configuration.md): Configure luaudocs.toml, understand file ownership, and style your site with custom.css.

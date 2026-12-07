@@ -6,11 +6,11 @@ sidebar_position: 3
 
 # Writing Doc Comments
 
-Because LuauDocs discovers your exports, signatures, and types from source code, doc comments only need to explain what an item does.
+Because LuauDocs pulls exports, signatures, and types straight from your code, your doc comments only need to explain what an item does.
 
-## The three styles
+## Comment styles
 
-Place a comment block above a definition. All three comment styles work the same way:
+Place a comment block directly above a definition. All three styles work the same way:
 
 ::: code-group
 
@@ -67,11 +67,11 @@ export type Options = {
 }
 ```
 
-On a table-literal member, field prose renders as full Markdown, including [references](#references-that-link-themselves). On a type declaration, field descriptions render inside the type's Luau code fence as `-- comment` lines with inline formatting stripped, so keep type-field descriptions short.
+On table-literal members, field prose supports full Markdown, including [symbol links](#references-that-link-themselves). On type declarations, field descriptions appear inside the type's code block as `-- comment` lines with inline formatting stripped, so keep type-field notes brief.
 
-## Documenting the module itself
+## Documenting a module {#documenting-the-module-itself}
 
-Place a doc comment above the returned table's definition (or at the top of the file before the first statement) to set the module page's opening prose:
+Place a doc comment above the returned table's definition (or at the top of the file before the first statement) to write the introduction for that module's page:
 
 ```luau
 --[[
@@ -80,23 +80,23 @@ A tiny reactive state library.
 local Flux = {}
 ```
 
-That comment becomes the introduction on [the Flux page](/api/Flux). A [`@class`](/guide/overriding-with-tags#moving-a-member-somewhere-else) block's description works the same way for tag-declared classes.
+That comment appears at the top of [the Flux page](/api/Flux). A [`@class`](/guide/overriding-with-tags#moving-a-member-somewhere-else) comment works the same way for tag-declared classes.
 
-## References that link themselves
+## Linking to symbols {#references-that-link-themselves}
 
-Wrap a symbol name in square brackets to link it:
+Wrap any symbol name in square brackets to link it automatically:
 
-| You write         | It resolves to                          |
+| You write         | Links to                                |
 | :---------------- | :-------------------------------------- |
 | `[Class]`         | that class or module's page             |
-| `[Class.member]`  | the member's anchor on that page        |
-| `[Class:method]`  | the method's anchor on that page        |
-| `[CFrame]`        | the Roblox Creator Documentation        |
+| `[Class.member]`  | the member's heading on that page       |
+| `[Class:method]`  | the method's heading on that page       |
+| `[CFrame]`        | Roblox Creator Documentation            |
 
-Bare names resolve against your project first (with modules outranking same-named types), then [`@external`](/guide/reference/tags#data) declarations, and finally Roblox engine types. Dotted and colon forms resolve only within your project.
+Unqualified names check your project first (with modules outranking same-named types), then [`@external`](/guide/reference/tags#data) entries, and finally Roblox engine types. Dotted and colon forms (`[Class.member]`, `[Class:method]`) resolve only within your project.
 
-Unresolved brackets stay as plain `[OldName]` text instead of emitting broken links. If a reference is ambiguous (such as two modules named `Defaults`), LuauDocs leaves it unlinked and emits an [`ambiguous-ref` warning](/guide/reference/diagnostics#renderer-warnings). Qualify the reference (`[Module.State]`) to disambiguate it.
+If a bracketed name doesn't match anything, it stays plain `[OldName]` text instead of producing a broken link. When a name matches two different targets (such as two modules named `Defaults`), LuauDocs leaves it unlinked and logs an [`ambiguous-ref` warning](/guide/reference/diagnostics#renderer-warnings). Add a qualifier like `[Module.State]` to pick the right one.
 
 ## Rich markup
 
-Doc comments support the same rich markup as guide pages, including [admonitions](/guide/reference/markup#admonitions), [tab strips](/guide/reference/markup#tabs), [frames](/guide/reference/markup#frames), [badges](/guide/reference/markup#badges), and [inline `{luau}` highlighting](/guide/reference/markup#code-highlighting). See [Overriding with Tags](/guide/overriding-with-tags) when you need to override inferred signatures or placement.
+Doc comments support the same markup as guide pages: [callouts](/guide/reference/markup#admonitions), [tabs](/guide/reference/markup#tabs), [frames](/guide/reference/markup#frames), [badges](/guide/reference/markup#badges), and [inline `{luau}` highlighting](/guide/reference/markup#code-highlighting). See [Overriding with Tags](/guide/overriding-with-tags) when you need to adjust inferred signatures or placement.

@@ -12,17 +12,19 @@ hero:
       text: API Reference
       link: /api/
 
-# These cards are yours to rewrite for your library. See all home-page options
-# at https://vitepress.dev/reference/default-theme-home-page
+# Replace these starter cards with highlights from your own library.
+# All home-page options: https://vitepress.dev/reference/default-theme-home-page
 features:
-  - title: Full API reference
-    details: Browse every public module, function, and type in one cross-linked reference.
+  - title: Getting Started
+    details: Install @TITLE@, follow the quick start, and learn the core concepts.
+    link: /guide/getting-started
+    linkText: Read the guide
+  - title: API Reference
+    details: Explore every public module, function, and type with linked Luau signatures.
     link: /api/
-    linkText: Browse the reference
-  - title: Real Luau signatures
-    details: Every parameter, field, and return is typed, and every type links to its own entry.
-  - title: Full-text search
-    details: Search across every guide and API page. Press / anywhere to open the search bar.
-  - title: AI-ready docs
-    details: Ships with llms.txt and llms-full.txt so coding agents can read your documentation.
+    linkText: Browse the API
+  - title: Quick Search
+    details: Search across every guide and API symbol. Press / anywhere to jump right in.
+  - title: Agent-Friendly Docs
+    details: Published with llms.txt and llms-full.txt so AI coding assistants can read these docs too.
 ---

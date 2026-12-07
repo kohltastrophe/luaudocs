@@ -6,9 +6,9 @@ sidebar_position: 2
 
 # Tags
 
-Every tag overrides or extends what the extractor infers. None of them are required. [Overriding with Tags](/guide/overriding-with-tags) covers common use cases, while the tables below catalog all 24 Moonwave tags grouped into flags, placement tags, and data tags.
+Every tag overrides or extends what LuauDocs infers from your code, and none are required. [Overriding with Tags](/guide/overriding-with-tags) covers everyday usage. The tables below list all 24 Moonwave tags grouped into flags, placement tags, and data tags.
 
-Prose can sit before or after tags. A tag description after `--` (or `-`) continues across adjacent non-blank lines. After a blank line (or a tag that takes no description), subsequent lines return to the item's main description.
+You can place prose before or after tags. A tag description after `--` (or `-`) continues across adjacent non-blank lines. After a blank line, or after a flag tag that takes no description, subsequent lines return to the item's main description.
 
 ## Flags
 
@@ -25,9 +25,9 @@ Flags take no arguments:
 | `@private`    | <Badge type="danger" text="Private" /> even without a `_` prefix.               |
 | `@ignore`     | Omits the item from the docs unconditionally.                                   |
 
-`@server`, `@client`, and `@plugin` can be combined and render in that order. Because LuauDocs [infers `Yields`, realm, and `Read Only` badges from code](/guide/overriding-with-tags#adding-badges) (see [`Queue:pop`](/api/Queue#pop)), you only need these flags when the behavior isn't visible in source (or when `read` lives on an imported type). Explicit realm tags replace detected realms.
+`@server`, `@client`, and `@plugin` can be combined and always appear in that order. Because LuauDocs [infers `Yields`, realm, and `Read Only` badges from code](/guide/overriding-with-tags#adding-badges) (see [`Queue:pop`](/api/Queue#pop)), you only need these flags when static analysis can't see the behavior (or when `read` comes from an imported type). Explicit realm tags replace detected realms.
 
-`@private` hides an item unless `[api] includePrivate = true`, whereas `@ignore` always drops it. Untagging an item falls back to the leading-`_` convention (`export type` and documented `__` metamethods stay public).
+`@private` hides an item unless `[api] includePrivate = true`, while `@ignore` always drops it. Without either tag, LuauDocs follows the leading-`_` convention (keeping `export type` declarations and documented `__` metamethods public).
 
 ## Placement
 
@@ -62,7 +62,7 @@ In [multi-line signatures](/guide/overriding-with-tags#describing-parameters-and
 
 ## Type names written in tags
 
-Type names inside tags (`@prop x Widget`, `@return Widget`, `.field Widget`) resolve within the containing module's scope. They match types declared in that module, or classes and modules it requires (whether bound to a local or assigned to a table field):
+Type names inside tags (`@prop x Widget`, `@return Widget`, `.field Widget`) resolve in the current module's scope. LuauDocs checks types declared in that module along with any classes or modules it requires. Required modules resolve whether they're bound to a local variable or stored on a table field:
 
 ```luau
 local _K = {
@@ -70,8 +70,8 @@ local _K = {
 }
 ```
 
-Names that the module neither declares nor requires stay unlinked unless you declare them with `@external` or qualify them through a required module (`Util.Logger`).
+Any name the module neither declares nor requires stays unlinked unless you register it with `@external` or qualify it through a required module (`Util.Logger`).
 
 ## Ignored tags
 
-`@__index` is accepted and ignored for Moonwave compatibility because implementation tables are [discovered automatically](/guide/how-it-works#what-the-extractor-understands). Unknown `@words` (such as handles or email addresses) remain in prose untouched.
+`@__index` is accepted and ignored for Moonwave compatibility, since LuauDocs [discovers class implementation tables automatically](/guide/how-it-works#what-the-extractor-understands). Unknown `@words` (like social handles or email addresses) stay in prose untouched.

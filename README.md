@@ -1,8 +1,8 @@
 <div align="right">
 <a href="https://luaudocs.kohl.gg"><img align="left" src=".luaudocs/public/logo.svg" width="128" alt="LuauDocs"></a>
-<a href="https://luaudocs.kohl.gg"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/img/link-docs-dark.svg"><img alt="Docs" src=".github/img/link-docs.svg"></picture></a>
-<a href="https://luaudocs.kohl.gg/api/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/img/link-api-dark.svg"><img alt="Example API" src=".github/img/link-api.svg"></picture></a>
-<a href="https://www.npmjs.com/package/luaudocs"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/img/link-npm-dark.svg"><img alt="npm" src=".github/img/link-npm.svg"></picture></a>
+<a href="https://luaudocs.kohl.gg"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/main/.github/img/link-docs-dark.svg"><img alt="Docs" src="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/main/.github/img/link-docs.svg"></picture></a>
+<a href="https://luaudocs.kohl.gg/api/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/main/.github/img/link-api-dark.svg"><img alt="API" src="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/main/.github/img/link-api.svg"></picture></a>
+<a href="https://www.npmjs.com/package/luaudocs"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/main/.github/img/link-npm-dark.svg"><img alt="npm" src="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/main/.github/img/link-npm.svg"></picture></a>
 <a href="https://discord.gg/kohl"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/main/.github/img/link-discord-dark.svg"><img alt="Discord" src="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/main/.github/img/link-discord.svg"></picture></a>
 </div>
 <br/>
@@ -14,7 +14,7 @@
 
 # No tags. Real types. One command.
 
-_LuauDocs generates [VitePress](https://vitepress.dev) documentation sites from your Luau source code. It evaluates what your modules return, reads your type annotations and doc comments directly, and links every type to its definition._
+_Turn your Luau library into a searchable [VitePress](https://vitepress.dev) documentation site. LuauDocs reads what your modules return, pulls signatures from your type annotations, and links every type to its definition._
 
 [![CI](https://img.shields.io/github/actions/workflow/status/kohltastrophe/luaudocs/ci.yml?style=for-the-badge)](https://github.com/kohltastrophe/luaudocs/actions/workflows/ci.yml) [![Coverage](https://img.shields.io/codecov/c/github/kohltastrophe/luaudocs?style=for-the-badge)](https://app.codecov.io/gh/kohltastrophe/luaudocs) [![License](https://img.shields.io/github/license/kohltastrophe/luaudocs?style=for-the-badge)](LICENSE.md) [![npm](https://img.shields.io/npm/v/luaudocs?style=for-the-badge)](https://www.npmjs.com/package/luaudocs)
 
@@ -49,7 +49,7 @@ end
 return Flux
 ```
 
-LuauDocs parses your module and symbolically evaluates its top-level `return` statement. Everything reachable from that return value becomes your public API reference, while local helpers and `_`-prefixed members stay private automatically.
+LuauDocs reads your source code and traces what each module's top-level `return` exposes. Everything reachable from that return value becomes part of your public API reference, while local helpers and `_`-prefixed members stay private automatically.
 
 </div>
 
@@ -61,7 +61,7 @@ LuauDocs parses your module and symbolically evaluates its top-level `return` st
 
 </div>
 
-Signatures come straight from your Luau annotations, so you never duplicate parameter or return types in `@param` and `@return` tags. Referenced types link to their declarations, `[State:Connect]` resolves to its method entry, and behavioral badges like `Yields` and `Server` are inferred from your code.
+Signatures come straight from your Luau type annotations, so you never repeat parameter or return types in `@param` and `@return` tags. Referenced types link to their definitions, `[State:Connect]` resolves to its method entry, and badges like `Yields` and `Server` come straight from your code.
 
 ---
 
@@ -80,28 +80,25 @@ Signatures come straight from your Luau annotations, so you never duplicate para
 - [`Flux.isState(value: any): boolean`](examples/Flux/State.luau#L20-L22): [from State] Reports whether `value` is a state.
 ```
 
-Run `luaudocs dev` to preview a searchable VitePress site with live reload, or `luaudocs llms` to write a compact `llms.txt` index linking every guide and public symbol to its `file:line` declaration. For custom tooling, run `luaudocs build --model model.json` to export your full API as JSON.
+Run `luaudocs dev` to preview a searchable docs site with live reload, or run `luaudocs llms` to generate a compact `llms.txt` index linking every guide and public symbol to its exact `file:line` in your repository. If you're building custom tooling, `luaudocs build --model model.json` exports the full API as JSON.
 
 </div>
 </div>
 
 ---
 
-## Batteries Included
+## What else you get
 
-LuauDocs handles the full documentation workflow out of the box:
+LuauDocs handles the whole documentation workflow without boilerplate config or doc tags:
 
-- **Symbolic Discovery:** Evaluates your module's [`return` value](https://luaudocs.kohl.gg/guide/how-it-works) to find public functions, classes, properties, and re-exports without doc tags.
-- **Automatic Badges:** Infers [`Yields`, `Server`, `Client`, `Plugin`, and `Read Only`](https://luaudocs.kohl.gg/guide/overriding-with-tags#adding-badges) badges directly from function bodies, `RunService` guards, and `table.freeze`.
-- **Linked Signatures:** Reads [types from your annotations](https://luaudocs.kohl.gg/guide/how-it-works#types-get-their-own-entries) and links project types, [cross-site dependencies](https://luaudocs.kohl.gg/guide/configuration#source-aliases), and Roblox datatypes.
-- **Access-Path Navigation:** Organizes the [API sidebar and breadcrumbs](https://luaudocs.kohl.gg/guide/how-it-works#access-paths-not-folders) around the expression callers write (`Flux.Util.Queue`) rather than folder paths.
-- **Moonwave Compatible:** Supports all [24 Moonwave tags](https://luaudocs.kohl.gg/guide/reference/tags) as overrides and [migrates your existing config, guides, and static assets](https://luaudocs.kohl.gg/guide/migrating-from-moonwave) in one command.
-- **Coding Agents & JSON Model:** Generates [`llms.txt` indexes](https://luaudocs.kohl.gg/guide/coding-agents) with `file:line` source links and exports your full API as a [JSON doc model](https://luaudocs.kohl.gg/guide/reference/doc-model).
-- **Rich Guides & Embeds:** Write guides with [tabs, admonitions, inline highlighting, and `<Frame>` embeds](https://luaudocs.kohl.gg/guide/reference/markup) that pull live entries from your generated API pages.
+- **Navigation that matches your API.** The [sidebar and breadcrumbs](https://luaudocs.kohl.gg/guide/how-it-works#access-paths-not-folders) mirror how callers actually access modules (`Flux.Util.Queue`) instead of your folder layout. Project types, [external dependencies](https://luaudocs.kohl.gg/guide/configuration#source-aliases), and Roblox datatypes all link automatically.
+- **Badges inferred from code.** [`Yields`, `Server`, `Client`, `Plugin`, and `Read Only`](https://luaudocs.kohl.gg/guide/overriding-with-tags#adding-badges) badges are detected from function bodies, `RunService` checks, and `table.freeze`.
+- **Drop-in Moonwave support.** All [24 Moonwave tags](https://luaudocs.kohl.gg/guide/reference/tags) work as optional overrides, and `luaudocs init --from-moonwave` [migrates your existing config, guides, and assets](https://luaudocs.kohl.gg/guide/migrating-from-moonwave) in place.
+- **Rich guides and agent indexes.** Write guides with [tabs, callouts, inline highlighting, and `<Frame>` embeds](https://luaudocs.kohl.gg/guide/reference/markup) that pull live entries from your API pages, and ship [`llms.txt`](https://luaudocs.kohl.gg/guide/coding-agents) plus a [JSON doc model](https://luaudocs.kohl.gg/guide/reference/doc-model).
 
 ## Quick Start
 
-Requires [Node.js](https://nodejs.org/en/download) 22.12 or newer. LuauDocs automatically downloads, verifies, and caches a pinned [Lute](https://github.com/luau-lang/lute) binary on first run.
+You need [Node.js](https://nodejs.org/en/download) 22.12 or newer. On first run, LuauDocs downloads, verifies, and caches the [Lute](https://github.com/luau-lang/lute) binary it uses to read Luau code.
 
 ```bash
 npm i -g luaudocs
@@ -109,17 +106,20 @@ cd my-luau-library
 luaudocs dev
 ```
 
-If you're migrating from [Moonwave](https://github.com/evaera/moonwave), run `luaudocs init --from-moonwave` before `dev` to convert your project in place.
+Migrating from [Moonwave](https://github.com/evaera/moonwave)? Run `luaudocs init --from-moonwave` first to convert your project in place.
 
-Read the **[Getting Started](https://luaudocs.kohl.gg/guide/getting-started)** guide or browse the **[Example API](https://luaudocs.kohl.gg/api/)** generated from [`examples/Flux`](https://github.com/kohltastrophe/luaudocs/tree/main/examples/Flux).
+Continue to **[Getting Started](https://luaudocs.kohl.gg/guide/getting-started)** or browse the **[Example API](https://luaudocs.kohl.gg/api/)** built from [`examples/Flux`](https://github.com/kohltastrophe/luaudocs/tree/main/examples/Flux).
 
 ## Sponsors
 
 LuauDocs is free and MIT-licensed. If LuauDocs is useful to you or your team, you can support its development through [GitHub Sponsors](https://github.com/sponsors/kohltastrophe) or [Ko-fi](https://ko-fi.com/kohltastrophe).
 
 <p align="center">
-  <a href="https://github.com/sponsors/kohltastrophe"><img src="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/badges/sponsor-github.svg" alt="GitHub Sponsors" /></a>&nbsp;&nbsp;<a href="https://ko-fi.com/kohltastrophe"><img src="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/badges/sponsor-kofi.svg" alt="Ko-fi" /></a>
-  <a href="https://github.com/sponsors/kohltastrophe"><img src="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/badges/sponsors.svg" alt="Sponsors" /></a>
+  <a href="https://github.com/sponsors/kohltastrophe"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/badges/sponsor-github-dark.svg" /><img src="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/badges/sponsor-github-light.svg" alt="GitHub Sponsors" width="390" /></picture></a><a href="https://ko-fi.com/kohltastrophe"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/badges/sponsor-kofi-dark.svg" /><img src="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/badges/sponsor-kofi-light.svg" alt="Ko-fi" width="390" /></picture></a>
+</p>
+
+<p align="center">
+  <a href="https://kohltastrophe.github.io/kohltastrophe/sponsors.svg"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/badges/sponsors-dark.svg" /><img src="https://raw.githubusercontent.com/kohltastrophe/kohltastrophe/badges/sponsors-light.svg" alt="Sponsors" /></picture></a>
 </p>
 
 ## License

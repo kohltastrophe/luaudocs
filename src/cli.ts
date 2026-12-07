@@ -14,19 +14,19 @@ import { runDev } from "./dev";
 import { initProject } from "./init";
 import { LOCAL_LLMS_FILE, runLocalLlms } from "./llms";
 
-const HELP = `luaudocs: documentation generator for Luau
+const HELP = `luaudocs: documentation site generator for Luau
 
 Usage:
   luaudocs init [dir] [--force] [--from-moonwave] [--title <t>] [--description <d>]
-      scaffold luaudocs.toml and a user-owned docs site
+      Create luaudocs.toml and starter site pages (--from-moonwave migrates a Moonwave site)
   luaudocs build [dir] [--emit-only] [--strict] [--url <url>] [--model <file>]
-      extract -> emit API pages -> vitepress build (--url overrides [docs] url;
-      --model writes the doc-model JSON rendered by this build)
+      Build the static documentation site (--emit-only skips VitePress; --strict fails
+      on warnings; --url overrides [docs] url; --model exports the JSON doc model)
   luaudocs dev [dir] [-- <vitepress args>]
-      watch sources, regenerate pages, and run vitepress dev with HMR
+      Watch your files and serve a live-reloading preview
   luaudocs llms [dir] [--out <file>] [--check]
-      write llms.txt at the project root for coding agents: guides and public API
-      linked to local files (--out writes elsewhere; --check fails on a stale copy)
+      Write llms.txt at the repo root for coding agents (--out picks another path;
+      --check fails if the file is missing or out of date)
   luaudocs --version | --help
 `;
 

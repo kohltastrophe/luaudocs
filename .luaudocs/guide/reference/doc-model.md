@@ -6,9 +6,9 @@ sidebar_position: 5
 
 # Doc Model
 
-LuauDocs is built in two stages connected by a JSON **doc model**. The extractor reads your Luau source and emits every module, member, type, resolved signature reference, and diagnostic. The renderer turns that JSON into a site.
+LuauDocs runs in two stages connected by a JSON **doc model**. The extractor reads your Luau files and outputs every module, member, type, linked signature, and diagnostic. The renderer turns that JSON into a site.
 
-Export the doc model for your own tooling with `--model` (and add `--emit-only` to skip the VitePress build):
+Export the doc model for custom tooling with `--model` (add `--emit-only` to skip the VitePress build):
 
 ```bash
 luaudocs build --model api.json
@@ -74,9 +74,9 @@ const model = JSON.parse(await readFile("api.json", "utf8"));
 if (model.schemaVersion !== 1) throw new Error(`unsupported doc model v${model.schemaVersion}`);
 ```
 
-## Implementation details
+## Notes for consumers {#implementation-details}
 
-- **`include` and `exclude` filter modules while member visibility stays intact.** [`[source] include` and `exclude`](/guide/configuration) filter the module list, whereas private members remain in the JSON with `"visibility": "private"` regardless of [`[api] includePrivate`](/guide/configuration).
-- **Written whenever extraction finishes**, even when diagnostics contain errors. Check `diagnostics` for `"severity": "error"` before assuming the model is complete ([Diagnostics](/guide/reference/diagnostics)). Fatal startup failures (such as an unreadable entry point) write no file.
-- **Deterministic output.** Object keys are sorted alphabetically so committed models diff cleanly.
-- **User-owned target path.** LuauDocs writes the exact `--model <file>` path you specify and never deletes it during directory cleanup.
+- **Module filters vs. member visibility.** [`[source] include` and `exclude`](/guide/configuration) filter the module list, while private members remain in the JSON with `"visibility": "private"` regardless of [`[api] includePrivate`](/guide/configuration).
+- **Errors still write the file.** The model is written whenever extraction finishes, even if diagnostics contain errors. Check `diagnostics` for `"severity": "error"` before treating the model as complete ([Diagnostics](/guide/reference/diagnostics)). Fatal startup failures (such as a missing entry point) write no file.
+- **Deterministic output.** Keys are sorted alphabetically so committed models diff cleanly.
+- **User-owned output path.** LuauDocs writes to the exact `--model <file>` path you pass and never deletes it during cleanup.

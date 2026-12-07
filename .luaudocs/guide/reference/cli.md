@@ -6,31 +6,31 @@ sidebar_position: 1
 
 # CLI
 
-| Command                                                                             | Purpose                                                |
-| :---------------------------------------------------------------------------------- | :----------------------------------------------------- |
-| `luaudocs init [dir] [--force] [--from-moonwave] [--title <t>] [--description <d>]` | Scaffold config and docs site                          |
-| `luaudocs build [dir] [--emit-only] [--strict] [--url <url>] [--model <file>]`      | Build the static site (extraction errors skip VitePress) |
-| `luaudocs dev [dir] [-- <vitepress args>]`                                          | Watch sources and serve a live preview (HMR)           |
-| `luaudocs llms [dir] [--out <file>] [--check]`                                      | Write `llms.txt` for coding agents in a checkout       |
+| Command                                                                             | Purpose                                                      |
+| :---------------------------------------------------------------------------------- | :----------------------------------------------------------- |
+| `luaudocs init [dir] [--force] [--from-moonwave] [--title <t>] [--description <d>]` | Create `luaudocs.toml` and starter site pages                |
+| `luaudocs build [dir] [--emit-only] [--strict] [--url <url>] [--model <file>]`      | Build the static site (skips VitePress on extraction errors) |
+| `luaudocs dev [dir] [-- <vitepress args>]`                                          | Watch your files and serve a live preview                    |
+| `luaudocs llms [dir] [--out <file>] [--check]`                                      | Write a root `llms.txt` index for coding agents              |
 
-`dir` defaults to `.`. `-h` / `--help` prints this summary, and `-v` / `--version` prints the installed version.
+`dir` defaults to `.`. Pass `-h` or `--help` to print this summary, and `-v` or `--version` for the installed version.
 
 ## Flags
 
-- **`--emit-only`** (`build`): writes generated site files (`api/`, `.vitepress/`, `public/llms*.txt`, `public/docmodel.json`) and stops before installing dependencies or running VitePress.
-- **`--strict`** (`build`): promotes warnings to build failures. Combine it with `--emit-only` for a fast CI gate ([Deploying](/guide/deploying#other-ci)).
-- **`--url`** (`build`): overrides `[docs] url` for one build ([GitHub Pages workflow](/guide/deploying#github-pages)).
-- **`--model <file>`** (`build`): writes the [doc model](/guide/reference/doc-model) JSON to `<file>`. Combine it with `--emit-only` to skip the site build.
-- **`--out <file>`** (`llms`): writes the agent index to `<file>` instead of `./llms.txt` and adjusts relative links accordingly ([Coding Agents](/guide/coding-agents#where-it-lives)).
+- **`--emit-only`** (`build`): writes the generated site files (`api/`, `.vitepress/`, `public/llms*.txt`, `public/docmodel.json`) and stops before installing dependencies or running VitePress.
+- **`--strict`** (`build`): fails the build on any warning. Pair with `--emit-only` for a fast CI check ([Deploying](/guide/deploying#other-ci)).
+- **`--url`** (`build`): overrides `[docs] url` for one run ([GitHub Pages workflow](/guide/deploying#github-pages)).
+- **`--model <file>`** (`build`): exports the [doc model](/guide/reference/doc-model) JSON to `<file>`. Add `--emit-only` to skip the site build.
+- **`--out <file>`** (`llms`): writes the agent index to `<file>` instead of `./llms.txt` and adjusts relative links ([Coding Agents](/guide/coding-agents#where-it-lives)).
 - **`--check`** (`llms`): exits `1` without writing if the committed file is missing, stale, or hits extraction errors.
-- **`--from-moonwave`** (`init`): migrates an existing Moonwave project ([Migrating from Moonwave](/guide/migrating-from-moonwave)).
-- **`--force`** (`init`): overwrites existing user-owned files (`luaudocs.toml`, `index.md`, `custom.css`).
-- **`--title`**, **`--description`** (`init`): populate those `luaudocs.toml` keys instead of defaults.
-- **`--`** (`dev`): forwards remaining arguments to `vitepress dev` (`luaudocs dev -- --port 4000 --open`).
+- **`--from-moonwave`** (`init`): migrates an existing Moonwave project in place ([Migrating from Moonwave](/guide/migrating-from-moonwave)).
+- **`--force`** (`init`): overwrites existing starter files (`luaudocs.toml`, `index.md`, `custom.css`).
+- **`--title`**, **`--description`** (`init`): pre-fill those keys in `luaudocs.toml`.
+- **`--`** (`dev`): forwards remaining flags to `vitepress dev` (`luaudocs dev -- --port 4000 --open`).
 
 ## What `dev` watches
 
-`dev` rebuilds when you edit source files, root project files (`CHANGELOG.md`, `README.md`, the Rojo project file, `.luaurc`), the docs directory, or `luaudocs.toml`. Invalid edits to `luaudocs.toml` log an error and keep the server running on the last valid config. Only changing `[docs] dir` stops the session.
+`dev` rebuilds automatically when you edit Luau sources, root project files (`CHANGELOG.md`, `README.md`, your Rojo project file, `.luaurc`), anything under `.luaudocs/`, or `luaudocs.toml`. If an edit to `luaudocs.toml` has an error, `dev` logs it and keeps serving the last valid config. Only changing `[docs] dir` stops the dev server.
 
 ## Exit codes
 
