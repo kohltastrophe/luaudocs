@@ -635,4 +635,62 @@ return function()
 		{ self = true, x = true, v = true },
 		{ self = true, a = true, b = true },
 	}, ".d.luau leading continuations (|, &, ->, :), nullable grouped callbacks, and declare class method overloads")
+
+	-- INV-08: table.clone(Base :: any) + table.freeze(Clone) does not freeze Base
+	local cloneSurf = eval(table.concat({
+		"local Base = { a = 1 }",
+		"local Cast = Base :: any",
+		"local Clone = table.freeze(table.clone(Cast))",
+		"return { Base = Base, Clone = Clone }",
+	}, "\n"))
+	local baseVal = field(cloneSurf.result, "Base").value
+	local cloneVal = field(cloneSurf.result, "Clone").value
+	t.eq(
+		{ baseVal.frozen == true, cloneVal.frozen == true },
+		{ false, true },
+		"INV-08: table.clone clears cast origin so table.freeze on clone does not freeze original"
+	)
+
+	-- INV-12: string-keyed indexexpr assignments `M["end"] = 42`
+	local idxSurf = eval('local M = {}\nM["end"] = 42\nM["a b"] = "ok"\nreturn M')
+	t.eq(
+		{ fieldNames(idxSurf.result), field(idxSurf.result, "end").value.valueKind },
+		{ { "end", "a b" }, "number" },
+		'INV-12: string-keyed indexexpr assignments (M["end"] = 42) are recorded'
+	)
+
+	-- INV-16: .d.luau extends, generic class <T>, end;, and inline block comments
+	local dluauInv16 = eval(table.concat({
+		"--[[ inline header ]] declare class Child<T> extends Base<T>",
+		"\t--[[ inline prop ]] read value: T;",
+		"\tfunction get(self): T;",
+		"end;",
+		"declare class Empty extends Base end;",
+	}, "\n"))
+	t.eq(
+		{
+			#dluauInv16.declaredClasses,
+			dluauInv16.declaredClasses[1].name,
+			fieldNames(dluauInv16.declaredClasses[1].value),
+			field(dluauInv16.declaredClasses[1].value, "value").readonly,
+			dluauInv16.declaredClasses[2].name,
+		},
+		{ 2, "Child", { "value", "get" }, true, "Empty" },
+		"INV-16: .d.luau normalizer handles extends, <T>, end;, and inline --[[ ... ]] comments"
+	)
+
+	-- INV-17: @[deprecated { ... }] Luau string literal parser resists escapes & spoofing
+	local depParsed = t.parse(table.concat({
+		'@[deprecated { reason = "Avoid \\"old\\"; see use = \'spoof\'", use = [[newFn]] }]',
+		"local function f() end",
+		'@[deprecated { -- use = "comment"\n reason = "Single with use = \'fake\'" }]',
+		"local function g() end",
+	}, "\n"))
+	local depF = parseMod.extractDeprecationAttr(depParsed, depParsed.cst.root.statements[1].func)
+	local depG = parseMod.extractDeprecationAttr(depParsed, depParsed.cst.root.statements[2].func)
+	t.eq(
+		{ depF and depF.note, depG and depG.note },
+		{ "Avoid \"old\"; see use = 'spoof' (use `newFn` instead)", "Single with use = 'fake'" },
+		"INV-17: @[deprecated] parses escaped/long strings and ignores spoofed keys in strings/comments"
+	)
 end

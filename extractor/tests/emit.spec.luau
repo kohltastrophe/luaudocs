@@ -17,12 +17,15 @@ return function()
 	)
 	t.check(emit.encode({ "b", "a", "c" }) == '["b","a","c"]', "arrays keep source order, never sorted")
 
-	t.suite("emit: assembly scratch keys")
+	t.suite("emit: user keys and empty records (INV-09)")
 
-	-- `__`-prefixed keys are assembly scratch space; model/init.luau relies on
-	-- encode dropping them instead of running a stripping pass
-	t.eq(emit.encode({ name = "x", __valueSym = 1 }), '{"name":"x"}', "__-prefixed keys are dropped")
-	t.eq(emit.encode({ __only = 1 }), "{}", "a table of nothing but scratch keys encodes as an empty object")
+	-- User keys starting with `__` (e.g. `@external __Internal`) must serialize verbatim.
+	t.eq(
+		emit.encode({ name = "x", __Internal = "https://example.com" }),
+		'{"__Internal":"https://example.com","name":"x"}',
+		"__-prefixed user keys serialize verbatim"
+	)
+	t.eq(emit.encode(emit.record({})), "{}", "emit.record({}) encodes as an empty object without mutating keys")
 
 	t.suite("emit: empty tables")
 

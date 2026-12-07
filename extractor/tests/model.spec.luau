@@ -61,7 +61,7 @@ local function entryWith(id: string, name: string): any
 end
 
 local function assembleInline(
-	specs: { { id: string, src: string, surfaced: boolean? } },
+	specs: { { id: string, src: string, surfaced: boolean?, excluded: boolean? } },
 	reportUndoc: boolean?
 ): (any, any)
 	local diag = util.diagnostics()
@@ -94,7 +94,8 @@ local function assembleInline(
 			absPath = "/" .. s.id,
 			name = name,
 			instancePath = { name },
-			surfaced = s.surfaced ~= false,
+			surfaced = s.surfaced ~= false and not s.excluded,
+			excluded = s.excluded,
 			parsed = parsed,
 			blocks = blocks,
 			claimIndex = claimIndex,
@@ -176,8 +177,8 @@ return function()
 
 	t.suite("model: finalize move and dedupe policies")
 
-	local function codeMember(id: string, name: string, valueSym: any): any
-		return {
+	local function codeMember(ctx: any, id: string, name: string, valueSym: any): any
+		local m = {
 			id = id,
 			name = name,
 			kind = "function",
@@ -186,8 +187,9 @@ return function()
 			signature = { callee = "W." .. name, segs = { "(x: number)" }, params = { { name = "x" } }, returns = {} },
 			errors = {},
 			source = { file = "src/w.luau", line = 5 },
-			__valueSym = valueSym,
 		}
+		ctx.valueSym[m] = valueSym
+		return m
 	end
 	local function stubMember(name: string): any
 		return {
@@ -209,7 +211,7 @@ return function()
 	end
 
 	local diag1, ctx1 = fresh()
-	local target1 = { name = "W", members = { codeMember("src/w.luau#fn.W.run", "run", {}) } }
+	local target1 = { name = "W", members = { codeMember(ctx1, "src/w.luau#fn.W.run", "run", {}) } }
 	ctx1.containersByName.W = target1
 	table.insert(ctx1.pendingMoves, { member = stubMember("run"), targetName = "W", fromModule = "src/extra.luau" })
 	finalize.run(ctx1, EMPTY_GRAPH)
@@ -225,7 +227,7 @@ return function()
 	ctx2.containersByName.W = target2
 	table.insert(
 		ctx2.pendingMoves,
-		{ member = codeMember("src/w.luau#fn.Impl.run", "run", {}), targetName = "W", fromModule = "src/w.luau" }
+		{ member = codeMember(ctx2, "src/w.luau#fn.Impl.run", "run", {}), targetName = "W", fromModule = "src/w.luau" }
 	)
 	finalize.run(ctx2, EMPTY_GRAPH)
 	t.eq(
@@ -235,20 +237,21 @@ return function()
 	)
 
 	local diag3, ctx3 = fresh()
-	ctx3.containersByName.W = { name = "W", members = { codeMember("src/w.luau#fn.W.run", "run", {}) } }
-	table.insert(
-		ctx3.pendingMoves,
-		{ member = codeMember("src/other.luau#fn.O.run", "run", {}), targetName = "W", fromModule = "src/other.luau" }
-	)
+	ctx3.containersByName.W = { name = "W", members = { codeMember(ctx3, "src/w.luau#fn.W.run", "run", {}) } }
+	table.insert(ctx3.pendingMoves, {
+		member = codeMember(ctx3, "src/other.luau#fn.O.run", "run", {}),
+		targetName = "W",
+		fromModule = "src/other.luau",
+	})
 	finalize.run(ctx3, EMPTY_GRAPH)
 	t.eq({ #ctx3.containersByName.W.members, diag3.list[1].code }, { 1, "duplicate-within" }, "distinct code collision")
 
 	local diag4, ctx4 = fresh()
 	local aliasSym = {}
-	ctx4.containersByName.W = { name = "W", members = { codeMember("src/w.luau#fn.W.run", "run", aliasSym) } }
+	ctx4.containersByName.W = { name = "W", members = { codeMember(ctx4, "src/w.luau#fn.W.run", "run", aliasSym) } }
 	table.insert(
 		ctx4.pendingMoves,
-		{ member = codeMember("src/w.luau#fn.W.go", "go", aliasSym), targetName = "W", fromModule = "src/w.luau" }
+		{ member = codeMember(ctx4, "src/w.luau#fn.W.go", "go", aliasSym), targetName = "W", fromModule = "src/w.luau" }
 	)
 	finalize.run(ctx4, EMPTY_GRAPH)
 	t.eq({ #ctx4.containersByName.W.members, #diag4.list }, { 2, 0 }, "alias under new name is kept")
@@ -262,7 +265,7 @@ return function()
 	t.eq(diag5.list[1].code, "orphaned-within", "unknown @within target warns")
 
 	local diag7, ctx7 = fresh()
-	local code7 = codeMember("src/w.luau#fn.W.run", "run", {})
+	local code7 = codeMember(ctx7, "src/w.luau#fn.W.run", "run", {})
 	ctx7.containersByName.W = { name = "W", members = { code7 } }
 	local stub7 = stubMember("run")
 	stub7.signature.params = { { name = "x", type = { "number" } }, { name = "ghost", type = { "string" } } }
@@ -283,9 +286,9 @@ return function()
 
 	local diag8, ctx8 = fresh()
 	local entry8 = entryWith("src/w.luau", "W")
-	local twin = codeMember("src/w.luau#fn.W.run", "run", {})
+	local twin = codeMember(ctx8, "src/w.luau#fn.W.run", "run", {})
 	twin.source = { file = "src/w.luau", line = 9 }
-	entry8.members = { codeMember("src/w.luau#fn.W.run", "run", {}), twin }
+	entry8.members = { codeMember(ctx8, "src/w.luau#fn.W.run", "run", {}), twin }
 	table.insert(ctx8.modules, entry8)
 	finalize.run(ctx8, EMPTY_GRAPH)
 	t.eq(
@@ -325,7 +328,7 @@ return function()
 	local function refThroughRequires(reqs: { string }): string?
 		local _, ctx = fresh()
 		local entry = entryWith("src/main.luau", "Main")
-		local seg: any = { text = "Dep", __name = "Dep", __tag = true }
+		local seg: any = segs.ref("Dep", "Dep", nil, true)
 		table.insert(entry.members, {
 			id = "src/main.luau#prop.Main.dep",
 			name = "dep",
@@ -1253,7 +1256,7 @@ return function()
 			{ "math" },
 			true,
 			"Normalized copy.",
-			{ __record = true },
+			{},
 			{ note = "use modern path" },
 			{ note = "Use `newCall()` instead." },
 			{ version = "v1.0", note = "doc tag wins" },
@@ -1349,5 +1352,168 @@ return function()
 			{},
 		},
 		"prototype delegation skips metamethods/orphan classes, respelling inherits target generic defaults, and declare+intersection overloads merge param sets"
+	)
+
+	-- INV-09, INV-13, INV-14, INV-18 + Decision 3 extraction accuracy upgrades
+	local accDoc, accDiag = assembleInline({
+		{
+			id = "main.luau",
+			src = table.concat({
+				"--- @external __Internal https://example.com/internal",
+				'local Pass = require("./pass")',
+				'local Core = require("./core")',
+				'local Factory = require("./factory")',
+				"export type Forwarded = Pass.Real",
+				"type LocalAlias = Core.PublicType",
+				"--- @ignore",
+				"type IgnoredAlias = Core.PublicType",
+				"--- @public",
+				"type PromotedLocal = number",
+				"type HiddenLocal = string",
+				"--- @private",
+				"type ExplicitPrivate = number",
+				"local M = {}",
+				"M.CONSTS = { A = 1, B = 2 }",
+				"local function rawSig(x) return x end",
+				"M.signal = rawSig :: <T>(initial: T) -> LocalAlias",
+				"M.privFn = rawSig :: (x: ExplicitPrivate) -> ()",
+				"M.over = rawSig :: ((a: number) -> number) & ((a: string) -> string)",
+				"M.ctx = Factory.context(nil :: IgnoredAlias?)",
+				"M.bare = Core.helper",
+				"return M",
+			}, "\n"),
+		},
+		{
+			id = "pass.luau",
+			surfaced = false,
+			src = 'return require("./real")',
+		},
+		{
+			id = "real.luau",
+			surfaced = false,
+			src = "export type Real = { ok: boolean }\nreturn {}",
+		},
+		{
+			id = "core.luau",
+			excluded = true,
+			src = table.concat({
+				"export type PublicType = { v: number }",
+				"export type UnreachedInternal = number",
+				"local C = {}",
+				"--- Helper from excluded module.",
+				"function C.helper(x: number): PublicType return { v = x } end",
+				"return C",
+			}, "\n"),
+		},
+		{
+			id = "factory.luau",
+			surfaced = false,
+			src = table.concat({
+				"export type Context<T> = { value: T }",
+				"local F = {}",
+				"function F.context<T>(defaultValue: T): Context<T> return { value = defaultValue } end",
+				"return F",
+			}, "\n"),
+		},
+		{
+			id = "frame.luau",
+			src = 'return Instance.new("Frame")',
+		},
+		{
+			id = "withinA.luau",
+			src = "export type Shared = number\nlocal W = {}\nreturn W",
+		},
+		{
+			id = "withinB.luau",
+			src = "--- @within withinA\nexport type Shared = string\nreturn {}",
+		},
+		{
+			id = "ctor.luau",
+			src = table.concat({
+				"--- @class Thing",
+				"local Thing = {}",
+				"Thing.__index = Thing",
+				'Thing["make:2"] = function(): typeof(setmetatable({}, Thing)) return setmetatable({}, Thing) end',
+				"return Thing",
+			}, "\n"),
+		},
+	}, true)
+
+	local mainM = byId(accDoc.modules, "main.luau")
+	local overCount, overFlags = 0, {}
+	for _, m in mainM.members do
+		if m.name == "over" then
+			overCount += 1
+			table.insert(overFlags, m.overload == true)
+		end
+	end
+	local bareM = byName(mainM.members, "bare")
+	local ctxM = byName(mainM.members, "ctx")
+	local sigM = byName(mainM.members, "signal")
+	local constsM = byName(mainM.members, "CONSTS")
+	local forwardedT = byName(mainM.types, "Forwarded")
+	local localAliasT = byName(mainM.types, "LocalAlias")
+	local promotedT = byName(mainM.types, "PromotedLocal")
+	local hiddenT = byName(mainM.types, "HiddenLocal")
+	local explicitPrivT = byName(mainM.types, "ExplicitPrivate")
+	local withinAT = byId(accDoc.modules, "withinA.luau").types
+	local thingCls = byId(accDoc.modules, "ctor.luau").classes[1]
+	local hasOpaqueOnFrame, hasUnreachedOnCore, hasDupType = false, false, false
+	for _, d in accDiag.list do
+		if d.code == "surface-opaque" and d.file == "frame.luau" then
+			hasOpaqueOnFrame = true
+		elseif d.code == "unreached-types" and d.file == "core.luau" then
+			hasUnreachedOnCore = true
+		elseif d.code == "duplicate-type" and d.file == "withinB.luau" then
+			hasDupType = true
+		end
+	end
+
+	t.eq(
+		{
+			accDoc.externals and accDoc.externals.__Internal,
+			constsM ~= nil and constsM.kind,
+			#mainM.classes,
+			sigM ~= nil and sigM.kind,
+			sigM ~= nil and segs.text(sigM.signature.segs),
+			overCount,
+			overFlags,
+			ctxM ~= nil and segs.text(ctxM.type),
+			bareM ~= nil and bareM.kind,
+			bareM ~= nil and bareM.doc,
+			forwardedT ~= nil and segs.text(forwardedT.definition[1]),
+			localAliasT ~= nil and localAliasT.visibility,
+			promotedT ~= nil and promotedT.visibility,
+			hiddenT ~= nil and hiddenT.visibility,
+			explicitPrivT ~= nil and explicitPrivT.visibility,
+			hasOpaqueOnFrame,
+			hasUnreachedOnCore,
+			#withinAT,
+			hasDupType,
+			thingCls.constructors,
+		},
+		{
+			"https://example.com/internal",
+			"prop",
+			0,
+			"function",
+			"<T>(initial: T): LocalAlias",
+			2,
+			{ false, true },
+			"Context<IgnoredAlias?>",
+			"function",
+			"Helper from excluded module.",
+			"{ ok: boolean }",
+			"public",
+			"public",
+			"private",
+			"private",
+			false,
+			false,
+			1,
+			true,
+			{ "ctor.luau#fn.Thing.make:2" },
+		},
+		"INV-09/13/14/18 and Decision 3 accuracy upgrades (casts, overloads, generic subst, bare excluded re-export, pure data prop, Instance.new, non-exported types)"
 	)
 end

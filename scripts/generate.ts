@@ -1,34 +1,16 @@
 /**
  * Generates `src/generated/roblox-names.json` and `extractor/generated/engine.luau`
- * from a single fetch of the pinned Roblox API dump:
- *   - `src/generated/roblox-names.json`: class, enum, and datatype name lists
- *     that the renderer links to Creator Hub docs.
- *   - `extractor/generated/engine.luau`: yielding and plugin-only member names
- *     used by badge detection, plus unambiguous method return types, datatypes,
- *     and enums used by type inference.
- *
- * `bun install` (via `prepare`) and CI run this script automatically so fresh
- * clones have both generated files without checking them into git:
- *
- *   bun run generate           # no-op when both files exist and are current
- *   bun run generate --force   # refetch (e.g., after bumping DUMP_COMMIT)
- *
- * Only this script touches the network: the build bundles `roblox-names.json`
- * into `dist/`, so `luaudocs build` never fetches the dump at runtime.
+ * from a single fetch of the pinned Roblox API dump.
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Pinned to a specific Roblox-Client-Tracker commit so CI and local checkouts
-// read the exact same API dump. To update: set `DUMP_COMMIT` to the latest
-// commit on the `roblox` branch and run `bun run generate --force`.
 const DUMP_COMMIT = "473b0da05fa3f3ed397be740d08ffb294ba20b39"; // 0.736.0.7361342
 const DUMP_URL = `https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/${DUMP_COMMIT}/API-Dump.json`;
 const ATTEMPTS = 3;
 
-/** The API dump lists Classes and Enums only; this list maintains engine datatypes. */
 const DATATYPES = [
 	"Axes",
 	"BrickColor",
@@ -85,10 +67,11 @@ interface DumpMember {
 	Tags?: string[];
 	Security?: unknown;
 	ReturnType?: DumpType;
+	ValueType?: DumpType;
 }
 
 interface Dump {
-	Classes: Array<{ Name: string; Members?: DumpMember[] }>;
+	Classes: Array<{ Name: string; Tags?: string[]; Members?: DumpMember[] }>;
 	Enums: Array<{ Name: string }>;
 }
 
@@ -96,13 +79,11 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(repoRoot, "src", "generated", "roblox-names.json");
 const engineOut = join(repoRoot, "extractor", "generated", "engine.luau");
 
-/** Table keys emitted in `engine.luau`, matching `EngineLists` in `extractor/engine.luau`.
- * Shared between the writer and `engineIsCurrent` so an older generated file
- * missing a newly added table triggers a regeneration. */
 const ENGINE_LISTS = [
 	"yieldingMethods",
 	"pluginMembers",
 	"methodReturns",
+	"propertyTypes",
 	"datatypes",
 	"enums",
 ] as const;
@@ -111,106 +92,77 @@ const DATATYPES_HASH = createHash("sha256")
 	.update(JSON.stringify([...DATATYPES].sort()))
 	.digest("hex");
 const ENGINE_STAMP = `-- Source: dump=${DUMP_COMMIT} datatypes=${DATATYPES_HASH}`;
+const listHeader = (name: string): string => `\t${name} = {`;
 
-/** Formats the opening line of a table in `engine.luau` (shared by the writer and `engineIsCurrent`). */
-function listHeader(name: string): string {
-	return `\t${name} = {`;
-}
-
-/** Excludes short generic verb+noun names (`GetCore`, `IsDisabled`) that user
- * code commonly defines for non-yielding methods. */
 const GENERIC_NAME = /^(?:Get|Set|Is|Has|Can)[A-Z][a-z0-9]*$/;
-
-/** Restricts plugin-only detection to unmistakably Studio/Plugin-specific method
- * names so generic names like `Add`, `Undo`, or `SetEnabled` do not trigger false badges. */
 const PLUGIN_TOKEN = /Plugin|Toolbar|Ribbon|Breakpoint|DockWidget|Studio/;
+const PRIMITIVE_MAP: Record<string, string> = {
+	bool: "boolean",
+	float: "number",
+	int: "number",
+	int64: "number",
+	double: "number",
+	string: "string",
+};
 
-/** Maps an API-dump return type to its Luau type spelling, or `null` for `void`
- * and vague container types (`Tuple`, `Variant`, `Dictionary`). `Instances` and
- * `Objects` map to `{ Instance }`. */
 function luauType(type: DumpType | undefined): string | null {
-	if (type === undefined) {
-		return null;
+	if (!type) return null;
+	if (type.Category === "Primitive") return PRIMITIVE_MAP[type.Name] ?? null;
+	if (type.Category === "Enum") return `Enum.${type.Name}`;
+	if (type.Category === "Class") return type.Name;
+	if (type.Category === "DataType") {
+		return type.Name === "Instances" || type.Name === "Objects" ? "{ Instance }" : type.Name;
 	}
-	switch (type.Category) {
-		case "Primitive":
-			return (
-				{
-					bool: "boolean",
-					float: "number",
-					int: "number",
-					int64: "number",
-					double: "number",
-					string: "string",
-				}[type.Name] ?? null
-			);
-		case "Enum":
-			return `Enum.${type.Name}`;
-		case "Class":
-			return type.Name;
-		case "DataType":
-			return type.Name === "Instances" || type.Name === "Objects"
-				? "{ Instance }"
-				: type.Name;
-		default:
-			return null;
-	}
+	return null;
 }
 
-/**
- * Extracts unambiguous yielding and plugin-only method names for badge detection
- * (excluding any name that also appears on a non-yielding or open-security method).
- */
-function engineLists(dump: Dump): { yieldingMethods: string[]; pluginMembers: string[] } {
+function extractEngineTables(dump: Dump) {
 	const yielding = new Set<string>();
 	const nonYielding = new Set<string>();
 	const plugin = new Set<string>();
 	const open = new Set<string>();
-	for (const cls of dump.Classes) {
-		for (const member of cls.Members ?? []) {
-			if (member.MemberType !== "Function") {
-				continue;
-			}
-			(member.Tags?.includes("Yields") ? yielding : nonYielding).add(member.Name);
-			if (member.Security === "PluginSecurity") {
-				plugin.add(member.Name);
-			} else if (member.Security === "None") {
-				open.add(member.Name);
-			}
-		}
-	}
-	const yieldingMethods = [...yielding]
-		.filter((name) => !nonYielding.has(name) && !GENERIC_NAME.test(name))
-		.sort();
-	const pluginMembers = [...plugin]
-		.filter((name) => !open.has(name) && PLUGIN_TOKEN.test(name))
-		.sort();
-	return { yieldingMethods, pluginMembers };
-}
+	const returnsByName = new Map<string, Set<string | null>>();
+	const propertyTypes: Array<[string, string]> = [];
 
-/**
- * Builds a `methodName -> returnType` map for inferring method call results on
- * values already known to be Roblox `Instance`s. Includes only method names
- * that have the exact same non-null return type across every class in the dump.
- */
-function methodReturns(dump: Dump): Array<[string, string]> {
-	const byName = new Map<string, Set<string | null>>();
 	for (const cls of dump.Classes) {
+		const recordProps =
+			cls.Tags?.includes("Service") || cls.Name === "DataModel" || cls.Name === "Instance";
 		for (const member of cls.Members ?? []) {
-			if (member.MemberType !== "Function") {
-				continue;
+			if (member.MemberType === "Function") {
+				(member.Tags?.includes("Yields") ? yielding : nonYielding).add(member.Name);
+				if (member.Security === "PluginSecurity") plugin.add(member.Name);
+				else if (member.Security === "None") open.add(member.Name);
+
+				let set = returnsByName.get(member.Name);
+				if (!set) {
+					set = new Set<string | null>();
+					returnsByName.set(member.Name, set);
+				}
+				set.add(luauType(member.ReturnType));
+			} else if (
+				recordProps &&
+				member.MemberType === "Property" &&
+				!member.Tags?.includes("NotScriptable")
+			) {
+				const ty = luauType(member.ValueType);
+				if (ty !== null) propertyTypes.push([`${cls.Name}.${member.Name}`, ty]);
 			}
-			const returns = byName.get(member.Name) ?? new Set<string | null>();
-			returns.add(luauType(member.ReturnType));
-			byName.set(member.Name, returns);
 		}
 	}
-	return [...byName]
-		.flatMap(([name, returns]): Array<[string, string]> => {
-			const [only] = [...returns];
-			return returns.size === 1 && only != null ? [[name, only]] : [];
+
+	const yieldingMethods = [...yielding]
+		.filter((n) => !nonYielding.has(n) && !GENERIC_NAME.test(n))
+		.sort();
+	const pluginMembers = [...plugin].filter((n) => !open.has(n) && PLUGIN_TOKEN.test(n)).sort();
+	const methodReturns = [...returnsByName]
+		.flatMap(([name, set]): Array<[string, string]> => {
+			const [only] = [...set];
+			return set.size === 1 && only != null ? [[name, only]] : [];
 		})
 		.sort(([a], [b]) => (a < b ? -1 : 1));
+	propertyTypes.sort(([a], [b]) => (a < b ? -1 : 1));
+
+	return { yieldingMethods, pluginMembers, methodReturns, propertyTypes };
 }
 
 const LUAU_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -237,33 +189,19 @@ const LUAU_KEYWORDS = new Set([
 	"until",
 	"while",
 ]);
+const luauKey = (k: string): string =>
+	LUAU_IDENT.test(k) && !LUAU_KEYWORDS.has(k) ? k : `[${JSON.stringify(k)}]`;
+const luauSet = (names: string[]): string =>
+	names.map((n) => `\t\t${luauKey(n)} = true,`).join("\n");
+const luauMap = (entries: Array<[string, string]>): string =>
+	entries.map(([k, v]) => `\t\t${luauKey(k)} = ${JSON.stringify(v)},`).join("\n");
 
-function luauKey(key: string): string {
-	return LUAU_IDENT.test(key) && !LUAU_KEYWORDS.has(key) ? key : `[${JSON.stringify(key)}]`;
-}
-
-function luauSet(names: string[]): string {
-	return names.map((name) => `\t\t${luauKey(name)} = true,`).join("\n");
-}
-
-function luauMap(entries: Array<[string, string]>): string {
-	return entries
-		.map(([name, value]) => `\t\t${luauKey(name)} = ${JSON.stringify(value)},`)
-		.join("\n");
-}
-
-/**
- * Fetches the API dump with exponential backoff so a transient CDN failure does
- * not break `bun install` or CI.
- */
 async function fetchDump(): Promise<Dump> {
 	let last: unknown;
 	for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
 		try {
 			const response = await fetch(DUMP_URL, { signal: AbortSignal.timeout(30_000) });
-			if (!response.ok) {
-				throw new Error(`${response.status} ${response.statusText}`);
-			}
+			if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
 			return (await response.json()) as Dump;
 		} catch (error) {
 			last = error;
@@ -272,21 +210,15 @@ async function fetchDump(): Promise<Dump> {
 				console.warn(
 					`fetching the API dump failed (attempt ${attempt}/${ATTEMPTS}), retrying in ${backoff}ms`,
 				);
-				await new Promise((resolve) => setTimeout(resolve, backoff));
+				await new Promise((r) => setTimeout(r, backoff));
 			}
 		}
 	}
 	throw new Error(`fetching the API dump failed after ${ATTEMPTS} attempts: ${last}`);
 }
 
-/**
- * Checks whether an existing `engine.luau` on disk matches the pinned
- * `DUMP_COMMIT`, `DATATYPES` fingerprint, and `ENGINE_LISTS` schema.
- */
 function engineIsCurrent(): boolean {
-	if (!existsSync(engineOut)) {
-		return false;
-	}
+	if (!existsSync(engineOut)) return false;
 	const source = readFileSync(engineOut, "utf8");
 	return (
 		source.includes(ENGINE_STAMP) &&
@@ -319,20 +251,18 @@ export async function main(force = process.argv.includes("--force")): Promise<vo
 		`wrote ${out}: ${names.classes.length} classes, ${names.enums.length} enums, ${names.datatypes.length} datatypes`,
 	);
 
-	const engine = engineLists(dump);
-	const returns = methodReturns(dump);
+	const engine = extractEngineTables(dump);
 	const bodies: Record<(typeof ENGINE_LISTS)[number], string> = {
 		yieldingMethods: luauSet(engine.yieldingMethods),
 		pluginMembers: luauSet(engine.pluginMembers),
-		methodReturns: luauMap(returns),
+		methodReturns: luauMap(engine.methodReturns),
+		propertyTypes: luauMap(engine.propertyTypes),
 		datatypes: luauSet(names.datatypes),
 		enums: luauSet(names.enums),
 	};
 	const engineSource = [
 		"-- Generated by `bun run generate` from the Roblox API dump; never checked",
-		"-- in (the prepare hook and CI refresh it). When this file is absent, badge",
-		"-- detection falls back to built-in conventions and type inference skips",
-		"-- Roblox engine types.",
+		"-- in (the prepare hook and CI refresh it).",
 		ENGINE_STAMP,
 		"return {",
 		...ENGINE_LISTS.flatMap((name) => [listHeader(name), bodies[name], "\t},"]),
@@ -342,7 +272,7 @@ export async function main(force = process.argv.includes("--force")): Promise<vo
 	mkdirSync(dirname(engineOut), { recursive: true });
 	writeFileSync(engineOut, engineSource);
 	console.log(
-		`wrote ${engineOut}: ${engine.yieldingMethods.length} yielding methods, ${engine.pluginMembers.length} plugin members, ${returns.length} method returns`,
+		`wrote ${engineOut}: ${engine.yieldingMethods.length} yielding methods, ${engine.pluginMembers.length} plugin members, ${engine.methodReturns.length} method returns, ${engine.propertyTypes.length} property types`,
 	);
 }
 

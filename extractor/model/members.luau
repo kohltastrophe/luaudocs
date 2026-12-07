@@ -1,11 +1,6 @@
 --!strict
---- Shared assembly context and member builders. Holds the `Ctx` threaded through
---- every pass, shared helpers (IDs, source spans, badges, visibility, and
---- memoized doc-block parsing), and the member builders (signatures, functions,
---- properties, containers, and the recursive walk over a table `SymValue`'s fields).
----
---- `Ctx` lives here because both `build` and `finalize` depend on it and Luau
---- requires cannot cycle.
+--- Shared assembly context (clean side-tables, zero `__` scratch fields on
+--- emitted DocModel objects) and member builders.
 
 local comments = require("../core/comments")
 local detectMod = require("../core/detect")
@@ -27,18 +22,8 @@ type Span = parseMod.Span
 type SymValue = surfaceMod.SymValue
 type SymField = surfaceMod.SymField
 
-export type SourceSpan = {
-	file: string,
-	line: number,
-	endLine: number?,
-}
-
-export type DeprecatedBadge = {
-	version: string?,
-	note: string?,
-	__record: boolean?,
-}
-
+export type SourceSpan = { file: string, line: number, endLine: number? }
+export type DeprecatedBadge = { version: string?, note: string? }
 export type Badges = {
 	custom: { string },
 	deprecated: DeprecatedBadge?,
@@ -47,43 +32,21 @@ export type Badges = {
 	unreleased: boolean?,
 	realm: { string }?,
 }
-
-export type ParamEntry = {
-	name: string,
-	type: { Seg }?,
-	doc: string?,
-}
-
-export type ReturnEntry = {
-	type: { Seg }?,
-	doc: string?,
-}
-
-export type Signature = {
-	callee: string,
-	segs: { Seg },
-	params: { ParamEntry },
-	returns: { ReturnEntry },
-	__generics: { segs.Generic }?,
-	__annotationTail: { Seg }?,
-	__tagReturns: boolean?,
-}
-
+export type ParamEntry = { name: string, type: { Seg }?, doc: string? }
+export type ReturnEntry = { type: { Seg }?, doc: string? }
+export type Signature = { callee: string, segs: { Seg }, params: { ParamEntry }, returns: { ReturnEntry } }
 export type FnMember = {
 	id: string,
 	name: string,
 	kind: string,
+	overload: boolean?,
 	doc: string?,
 	tags: Badges,
 	visibility: string,
 	signature: Signature,
 	errors: { { type: string, doc: string? } },
 	source: SourceSpan,
-	__valueSym: any,
-	__constructsSym: SymValue?,
-	__returnedRequire: string?,
 }
-
 export type PropMember = {
 	id: string,
 	name: string,
@@ -94,14 +57,8 @@ export type PropMember = {
 	visibility: string,
 	readonly: boolean,
 	source: SourceSpan,
-	__valueSym: any,
-	__inferred: boolean?,
-	__inferCall: SymValue?,
-	__mountRealm: boolean?,
 }
-
 export type Member = FnMember | PropMember
-
 export type ClassEntry = {
 	id: string,
 	name: string,
@@ -111,11 +68,8 @@ export type ClassEntry = {
 	members: { Member },
 	within: string?,
 	source: SourceSpan,
-	__classType: boolean?,
 }
-
 export type TypeFieldEntry = segs.Field
-
 export type TypeDeclEntry = {
 	id: string,
 	name: string,
@@ -129,9 +83,7 @@ export type TypeDeclEntry = {
 	tags: Badges,
 	visibility: string,
 	source: SourceSpan,
-	__within: string?,
 }
-
 export type ReexportEntry = {
 	id: string,
 	name: string,
@@ -142,13 +94,7 @@ export type ReexportEntry = {
 	url: string?,
 	realm: { string }?,
 	doc: string?,
-	__external: boolean?,
-	__path: { string }?,
-	__line: number?,
-	__sink: { Member }?,
-	__prop: PropMember?,
 }
-
 export type ModuleEntry = {
 	id: string,
 	name: string,
@@ -161,56 +107,57 @@ export type ModuleEntry = {
 	reexports: { ReexportEntry },
 	source: SourceSpan,
 }
-
 export type ExternalEntry = string | { url: string?, alias: string, path: string, name: string? }
-
 export type DocModel = {
 	schemaVersion: number,
+	options: { includePrivate: boolean }?,
 	project: { entryPoints: { string } },
 	modules: { ModuleEntry },
 	externals: { [string]: ExternalEntry }?,
 	diagnostics: { util.Diagnostic },
 }
-
-local members = {}
-
-local EMPTY_DOC: ParsedDoc = tagsMod.parse({})
-members.EMPTY_DOC = EMPTY_DOC
-
+export type SigMeta = { generics: { segs.Generic }, annotationTail: { Seg }?, tagReturns: boolean? }
+export type PropMeta = { inferred: boolean?, inferCall: any?, mountRealm: boolean? }
+export type ReexportMeta = {
+	external: boolean?,
+	path: { string }?,
+	line: number?,
+	sink: { Member }?,
+	prop: PropMember?,
+	containerName: string?,
+}
+export type TypeForward = { prefix: string?, name: string }
+export type MemberSink = { members: { Member }, classes: { ClassEntry }, reexports: { ReexportEntry }, within: string? }
 export type Ctx = {
 	diag: Collector,
-	modules: { ModuleEntry }, -- doc-model Module entries, parallel to g.modules
-	containersByName: { [string]: any }, -- class/module name -> container entry
-	containerOfSym: { [any]: ClassEntry }, -- class table SymValue -> class entry
-	classByTypeId: { [string]: ClassEntry }, -- classType type-id -> class entry
-	-- module id -> (type name -> declaration id). Stores the resolved declaration
-	-- id rather than a boolean so `finalize`'s type deduplication can settle
-	-- which declaration owns a duplicate name in one place.
+	modules: { ModuleEntry },
+	containersByName: { [string]: any },
+	containerOfSym: { [any]: any },
+	classByTypeId: { [string]: ClassEntry },
+	classHasType: { [any]: boolean },
 	typesByModule: { [string]: { [string]: string } },
-	-- Ambient `.d.luau` class names -> declaration id (resolved across `.d.luau` files without `require`).
+	typeForwards: { [string]: { [string]: TypeForward } },
 	ambientTypes: { [string]: string },
-	-- Unresolved external names -> `@external` URL string or runtime-alias ExternalRef (first wins).
 	externals: { [string]: ExternalEntry },
-	-- Pending `@within` relocations. A member without `__valueSym` is a
-	-- tag-declared stub (with no backing code) that can merge into any existing
-	-- member of the same name, whereas a code-backed member can only merge into an alias
-	-- of the same `SymValue`. `targetContainer` pins a floating member without
-	-- `@within` to its own module's root container rather than a same-named
-	-- container in another module.
-	pendingMoves: {
-		{
-			member: any,
-			targetName: string,
-			fromModule: string,
-			targetContainer: any?,
-		}
-	},
-	parsedBlocks: { [DocBlock]: ParsedDoc }, -- memoized tag parses per DocBlock
-	forwardedBlocks: { [DocBlock]: boolean }, -- blocks whose tag diagnostics have already been reported
-	-- Module graph set by `model.assemble` so `detect` can follow calls across
-	-- modules (absent in isolated unit tests).
+	pendingMoves: { { member: any, targetName: string, fromModule: string, targetContainer: any? } },
+	forwardedBlocks: { [DocBlock]: boolean },
+	sigMeta: { [any]: SigMeta },
+	valueSym: { [any]: any },
+	constructsSym: { [any]: SymValue },
+	returnedRequire: { [any]: string },
+	propMeta: { [any]: PropMeta },
+	typeWithin: { [any]: string },
+	privateTypes: { [any]: boolean },
+	reexportMeta: { [any]: ReexportMeta },
+	crossCalls: { [any]: any }?,
 	graph: graphMod.Graph?,
+	includePrivate: boolean?,
 }
+
+local members = {}
+local EMPTY_DOC: ParsedDoc = tagsMod.parse({})
+members.EMPTY_DOC = EMPTY_DOC
+members.setmetatableTypeClassLocal = parseMod.setmetatableTypeClassLocal
 
 function members.newCtx(diag: Collector): Ctx
 	return {
@@ -219,60 +166,55 @@ function members.newCtx(diag: Collector): Ctx
 		containersByName = {},
 		containerOfSym = {},
 		classByTypeId = {},
+		classHasType = {},
 		typesByModule = {},
+		typeForwards = {},
 		ambientTypes = {},
 		externals = {},
 		pendingMoves = {},
-		parsedBlocks = {},
 		forwardedBlocks = {},
+		sigMeta = {},
+		valueSym = {},
+		constructsSym = {},
+		returnedRequire = {},
+		propMeta = {},
+		typeWithin = {},
+		privateTypes = {},
+		reexportMeta = {},
 	}
 end
 
 function members.span(modId: string, s: Span?): SourceSpan
-	if s == nil then
-		return { file = modId, line = 1 }
-	end
-	return { file = modId, line = s.beginLine, endLine = if s.endLine ~= s.beginLine then s.endLine else nil }
+	return if s == nil
+		then { file = modId, line = 1 }
+		else { file = modId, line = s.beginLine, endLine = if s.endLine ~= s.beginLine then s.endLine else nil }
 end
 
 local function deprecatedBadge(version: string?, note: string?): DeprecatedBadge
 	local dep: DeprecatedBadge = { version = version, note = note }
-	if version == nil and note == nil then
-		-- Mark bare `@deprecated` tables so `emit` encodes `{}` instead of `[]`.
-		dep.__record = true
-	end
-	return dep
+	return if version == nil and note == nil then emitMod.record(dep) else dep
 end
 
 function members.buildBadges(doc: ParsedDoc): Badges
-	-- Clone `customTags` because undocumented members share `EMPTY_DOC`, and
-	-- `overlayBadges` mutates `badges.custom` in place.
-	local badges: Badges = { custom = table.clone(doc.customTags) }
-	if doc.deprecated ~= nil then
-		badges.deprecated = deprecatedBadge(doc.deprecated.version, doc.deprecated.desc)
-	end
-	if doc.since ~= nil then
-		badges.since = doc.since
-	end
-	if doc.flags.yields then
-		badges.yields = true
-	end
-	if doc.flags.unreleased then
-		badges.unreleased = true
-	end
-	badges.realm = tagsMod.realmList(doc.flags)
-	return badges
+	return {
+		custom = table.clone(doc.customTags),
+		deprecated = if doc.deprecated ~= nil
+			then deprecatedBadge(doc.deprecated.version, doc.deprecated.desc)
+			else nil,
+		since = doc.since,
+		yields = if doc.flags.yields then true else nil,
+		unreleased = if doc.flags.unreleased then true else nil,
+		realm = tagsMod.realmList(doc.flags),
+	}
 end
 
---- Merges tag-declared badges into code-discovered badges (first-wins, except
---- `custom`, which is unioned). Kept adjacent to `buildBadges` so any new badge
---- field is updated in both functions together.
 function members.overlayBadges(into: Badges, from: Badges)
-	into.deprecated = into.deprecated or from.deprecated
-	into.since = into.since or from.since
-	into.yields = into.yields or from.yields
-	into.unreleased = into.unreleased or from.unreleased
-	into.realm = into.realm or from.realm
+	into.deprecated, into.since, into.yields, into.unreleased, into.realm =
+		into.deprecated or from.deprecated,
+		into.since or from.since,
+		into.yields or from.yields,
+		into.unreleased or from.unreleased,
+		into.realm or from.realm
 	for _, tag in from.custom do
 		if table.find(into.custom, tag) == nil then
 			table.insert(into.custom, tag)
@@ -280,118 +222,66 @@ function members.overlayBadges(into: Badges, from: Badges)
 	end
 end
 
---- Applies the `_`-prefix privacy rule in one place. `@private` always wins.
---- `exempt` overrides the `_` prefix for explicit `export type` declarations
---- and `__`-prefixed metamethod functions (whereas `__`-prefixed data properties
---- like `__index` remain private).
 function members.visibilityOf(name: string, doc: ParsedDoc, exempt: boolean?): string
 	if doc.flags.private then
 		return "private"
-	end
-	if exempt == true then
+	elseif doc.flags.public or exempt == true then
 		return "public"
 	end
 	return if name:sub(1, 1) == "_" then "private" else "public"
 end
 
---- Formats a doc-model ID (`<moduleId>#<kind>.<qualified name>`), where the
---- qualified name is `Container.member` for members and the bare name for
---- classes and types.
 function members.memberId(modId: string, kind: string, container: string?, name: string): string
-	local qualified = if container ~= nil and container ~= "" then container .. "." .. name else name
-	return modId .. "#" .. kind .. "." .. qualified
-end
-
---- Luau reserved keywords (`continue` is contextual, so it is excluded).
---- `T.end` is a syntax error, so bracket access `T["end"]` is required.
---- Mirrors `LUAU_KEYWORDS` in `src/pages.ts`.
-local LUAU_KEYWORDS = parseMod.LUAU_KEYWORDS
-
-local KEY_ESCAPES: { [string]: string } = {
-	['"'] = '\\"',
-	["\\"] = "\\\\",
-	["\b"] = "\\b",
-	["\f"] = "\\f",
-	["\n"] = "\\n",
-	["\r"] = "\\r",
-	["\t"] = "\\t",
-}
-
-local function escapeKeyString(s: string): string
-	local out = s:gsub('[%z\1-\31\\"]', function(c: string)
-		return KEY_ESCAPES[c] or string.format("\\u%04x", string.byte(c) :: number)
-	end)
-	return out
+	return modId
+		.. "#"
+		.. kind
+		.. "."
+		.. (if container ~= nil and container ~= "" then container .. "." .. name else name)
 end
 
 local function isIdentName(name: string): boolean
-	return name:match("^[%a_][%w_]*$") ~= nil and LUAU_KEYWORDS[name] == nil
+	return name:match("^[%a_][%w_]*$") ~= nil and parseMod.LUAU_KEYWORDS[name] == nil
 end
 
---- Formats a member's callee prefix (`Flux.compute`, `State:Connect`, `Map[string]`,
---- or bare `name` for a callable module). Non-identifier string keys (`"12187368317"`,
---- `"end"`) use single-line escaped bracket syntax `Container["name"]`.
 function members.callee(container: string, accessor: string, name: string): string
 	if container == "" then
 		return name
-	end
-	if name:sub(1, 1) == "[" and name:sub(-1) == "]" then
+	elseif name:sub(1, 1) == "[" and name:sub(-1) == "]" then
 		return container .. name
-	end
-	if not isIdentName(name) then
-		return container .. '["' .. escapeKeyString(name) .. '"]'
+	elseif not isIdentName(name) then
+		return container .. '["' .. util.escapeString(name) .. '"]'
 	end
 	return container .. accessor .. name
 end
 
---- Returns the identity key for a `SymValue`. Because type casts clone a
---- `SymValue` while sharing its `fields` table or `fnNode`, keying by `fields`
---- or `fnNode` treats cast clones as the same underlying value.
 function members.symKey(value: any): any
-	if value == nil then
-		return value
-	end
-	if value.fields ~= nil then
-		return value.fields
-	end
-	if value.fnNode ~= nil then
-		return value.fnNode
-	end
-	return value
+	return if value == nil then nil else value.fields or value.fnNode or value
 end
 
---- Visits every member owned by a module entry (both top-level module members
---- and class members), passing the member and its owning container.
 function members.eachMember(entry: any, visit: (member: any, owner: any) -> ())
-	for _, member in entry.members do
-		visit(member, entry)
+	for _, m in entry.members do
+		visit(m, entry)
 	end
-	for _, class in entry.classes do
-		for _, member in class.members do
-			visit(member, class)
+	for _, cls in entry.classes do
+		for _, m in cls.members do
+			visit(m, cls)
 		end
 	end
 end
 
---- Registers a container by name for `@within` resolution (first registration wins).
 function members.registerContainer(ctx: Ctx, name: string, container: any)
-	if ctx.containersByName[name] == nil then
-		ctx.containersByName[name] = container
-	end
+	ctx.containersByName[name] = ctx.containersByName[name] or container
 end
 
-function members.mergeDescs(primary: string?, secondary: string?): string?
-	if primary == nil or primary == "" then
-		return if secondary ~= nil and secondary ~= "" then secondary else nil
+function members.mergeDescs(a: string?, b: string?): string?
+	if a == nil or a == "" then
+		return if b ~= nil and b ~= "" then b else nil
+	elseif b == nil or b == "" or b == a then
+		return a
 	end
-	if secondary == nil or secondary == "" or secondary == primary then
-		return primary
-	end
-	return primary .. "\n\n" .. secondary
+	return a .. "\n\n" .. b
 end
 
---- Merges a doc block's body prose with any trailing `-- desc` on its placing
---- tag line (`@type`, `@interface`).
 function members.placingDoc(doc: ParsedDoc): string?
 	return members.mergeDescs(if doc.desc ~= "" then doc.desc else nil, doc.placingDesc)
 end
@@ -405,10 +295,11 @@ function members.byName(list: { any }, name: string): any?
 	return nil
 end
 
---- Merges `@field` tags into table-type fields. Tag types and descriptions
---- override AST ones, and `@field` entries absent from the AST walk append to
---- the end (matching `lineFacts` when the field exists in the display).
-function members.mergeTypeFieldTags(
+function members.tagType(display: string?, generics: { [string]: boolean }?): { Seg }?
+	return if display ~= nil then segs.fromTag(display, generics) else nil
+end
+
+local function mergeTypeFieldTags(
 	fields: { TypeFieldEntry }?,
 	tyDoc: ParsedDoc,
 	lineFacts: segs.LineFacts,
@@ -431,7 +322,7 @@ function members.mergeTypeFieldTags(
 				name = f.name,
 				type = members.tagType(f.type, genericNames),
 				doc = f.desc,
-				line = if at ~= nil then at.line else nil,
+				line = at and at.line,
 				docInDisplay = if at ~= nil and at.docInDisplay then true else nil,
 			})
 		end
@@ -439,11 +330,6 @@ function members.mergeTypeFieldTags(
 	return merged
 end
 
---- Extracts a Luau `type` / `type function` declaration's effective kind,
---- multi-line segment `definition`, merged `TypeFieldEntry` list, and `lineFacts`.
---- Shared between `buildSingleTypeDecl` (`build.luau`) and `expandRespelledTypes`
---- (`finalize.luau`) so `typeof(...)` `@interface` synthesis and field merging
---- stay identical across direct and respelled declarations.
 function members.extractTypeBody(
 	parsedFile: parseMod.Parsed,
 	ty: any,
@@ -458,23 +344,18 @@ function members.extractTypeBody(
 		claimIndex,
 		trailingIndex,
 		genericNames,
-		if ty.stat.location ~= nil then ty.stat.location.beginLine else nil
+		ty.stat.location and ty.stat.location.beginLine
 	)
-	local fields = members.mergeTypeFieldTags(rawFields, tyDoc, lineFacts, genericNames)
-	local kind: string = if ty.kind ~= "typefunction"
+	local fields = mergeTypeFieldTags(rawFields, tyDoc, lineFacts, genericNames)
+	local kind = if ty.kind ~= "typefunction"
 			and tyDoc.placing ~= nil
 			and tyDoc.placing.kind == "interface"
 		then "interface"
 		else ty.kind
 	local definition: { { Seg } }? = nil
 	if ty.kind ~= "typefunction" then
-		local fallback: { { Seg } } = { { "unknown" } }
-		definition = displayBlock or fallback
-		-- When an `@interface` with `@field` tags is bound to a `typeof(...)`
-		-- alias, clear `definition` so the renderer synthesizes a table type
-		-- from `fields` instead of printing `typeof(...)`.
-		local isTypeofAlias = ty.stat.type ~= nil and ty.stat.type.tag == "typeof"
-		if isTypeofAlias and #tyDoc.fields > 0 and kind == "interface" then
+		definition = displayBlock or ({ { "unknown" } } :: { { Seg } })
+		if ty.stat.type ~= nil and ty.stat.type.tag == "typeof" and #tyDoc.fields > 0 and kind == "interface" then
 			definition = nil
 		end
 	end
@@ -482,148 +363,99 @@ function members.extractTypeBody(
 end
 
 function members.forwardTagDiagnostics(ctx: Ctx, modId: string, block: DocBlock, doc: ParsedDoc)
-	-- Report diagnostics at most once per doc block, even when multiple aliased
-	-- exports share the same `defDoc`.
 	if ctx.forwardedBlocks[block] then
 		return
 	end
 	ctx.forwardedBlocks[block] = true
 	for _, d in doc.diagnostics do
-		-- `d.lineOffset` is relative to `block.contentLine` (after stripping
-		-- `--[=[` openers and leading blank lines), not `block.span.beginLine`.
-		local line = block.contentLine + d.lineOffset - 1
-		if d.severity == "info" then
-			ctx.diag:info(d.code, d.message, modId, line)
-		else
-			ctx.diag:warn(d.code, d.message, modId, line)
-		end
+		ctx.diag:add(d.severity or "warning", d.code, d.message, modId, block.contentLine + d.lineOffset - 1)
 	end
-end
-
---- Parses and caches a doc block's tags (`ParsedDoc` is immutable once parsed).
-function members.parseTags(ctx: Ctx, block: DocBlock): ParsedDoc
-	local cached = ctx.parsedBlocks[block]
-	if cached == nil then
-		cached = tagsMod.parseBlock(block)
-		ctx.parsedBlocks[block] = cached
-	end
-	return cached
 end
 
 function members.parseBlock(ctx: Ctx, modId: string, block: DocBlock?): ParsedDoc
 	if block == nil then
 		return EMPTY_DOC
 	end
-	local doc = members.parseTags(ctx, block)
+	local doc = tagsMod.parseBlock(block)
 	members.forwardTagDiagnostics(ctx, modId, block, doc)
 	return doc
 end
 
-function members.tagType(display: string?, generics: { [string]: boolean }?): { Seg }?
-	return if display ~= nil then segs.fromTag(display, generics) else nil
-end
-
---- Extracts the return-type AST nodes from a function node in order, handling
---- all three shapes Lute's parser produces (`explicit` parenthesized list,
---- `variadic`, or a single bare type node).
 function members.returnNodes(fnNode: any?): { any }
-	local returnAnnotation = if fnNode ~= nil then fnNode.returnAnnotation else nil
-	if returnAnnotation == nil then
+	local ra = if fnNode ~= nil then fnNode.returnAnnotation else nil
+	if ra == nil then
 		return {}
-	end
-	local nodes: { any } = {}
-	if returnAnnotation.tag == "explicit" and returnAnnotation.types ~= nil then
-		for _, pair in returnAnnotation.types do
+	elseif ra.tag == "explicit" and ra.types ~= nil then
+		local nodes: { any } = {}
+		for _, pair in ra.types do
 			if pair.node ~= nil then
 				table.insert(nodes, pair.node)
 			end
 		end
-	elseif returnAnnotation.tag == "variadic" then
-		table.insert(nodes, returnAnnotation.type)
-	else
-		table.insert(nodes, returnAnnotation)
+		return nodes
 	end
-	return nodes
+	return { if ra.tag == "variadic" then ra.type else ra }
 end
 
---- Builds the return-type tail after `: ` in a function signature. Uses the AST
---- return annotation verbatim unless a `@return` tag supplied a type override,
---- in which case the tail is rebuilt from `sig.returns` (`T` for one return, or
---- `(A, B)` for multiple) so the signature fence matches the **Returns** list.
-local function returnTail(sig: any): { Seg }?
-	local rows = sig.returns
-	if not sig.__tagReturns or #rows == 0 then
-		return sig.__annotationTail
+local function returnTail(ctx: Ctx, sig: Signature): { Seg }?
+	local meta, rows = ctx.sigMeta[sig], sig.returns
+	if meta == nil or not meta.tagReturns or #rows == 0 then
+		return if meta ~= nil then meta.annotationTail else nil
 	end
-	for _, row in rows do
-		if row.type == nil then
-			return sig.__annotationTail
+	for _, r in rows do
+		if r.type == nil then
+			return meta.annotationTail
 		end
 	end
 	if #rows == 1 then
 		return rows[1].type
 	end
-	-- Copy segment tables by reference so `finalize`'s reference resolution
-	-- populates `.id` on both the signature display and the return row at once.
 	local tail: { Seg } = { "(" }
-	for i, row in rows do
+	for i, r in rows do
 		if i > 1 then
 			table.insert(tail, ", ")
 		end
-		table.move(row.type, 1, #row.type, #tail + 1, tail)
+		table.move(r.type :: { Seg }, 1, #(r.type :: { Seg }), #tail + 1, tail)
 	end
 	table.insert(tail, ")")
 	return tail
 end
 
---- Assembles a signature's `segs` display from its generics, parameters, and
---- return tail (called by both `buildSignature` and `finalize.mergeSignature`).
-function members.signatureSegs(sig: any): { Seg }
-	return segs.canonical(segs.signature(sig.__generics or {}, sig.params, returnTail(sig)))
+function members.signatureSegs(ctx: Ctx, sig: Signature): { Seg }
+	local meta = ctx.sigMeta[sig]
+	return segs.canonical(segs.signature(if meta ~= nil then meta.generics else {}, sig.params, returnTail(ctx, sig)))
 end
 
-local function resolveTagType(rawType: any, genericNames: { [string]: boolean }?): { Seg }?
-	return if type(rawType) == "string" then members.tagType(rawType, genericNames) else rawType
+local function resolveTagType(rawType: any, gNames: { [string]: boolean }?): { Seg }?
+	return if type(rawType) == "string" then members.tagType(rawType, gNames) else rawType
 end
 
---- Merges `@param` tags (or a tag stub's `signature.params`) into `params` by
---- parameter name. Tag types override AST types when `overrideType` is true
---- (or fill `nil` parameter types when merging a `@within` stub), and unmatched
---- `@param` tags append when `hasCodeParams` is false or emit `param-mismatch`.
 function members.mergeParamTags(
 	params: { any },
 	paramTags: { any },
-	hasCodeParams: boolean,
+	hasCode: boolean,
 	fnName: string,
 	file: string,
 	line: number?,
 	diag: Collector,
 	overrideType: boolean,
-	genericNames: { [string]: boolean }?,
+	gNames: { [string]: boolean }?,
 	fnNode: any?
 )
-	local overloadParams = if fnNode ~= nil then fnNode.overloadParams else nil
-	local isSecondary = fnNode ~= nil and fnNode.isSecondaryOverload
-	for _, tagParam in paramTags do
-		local paramName: string = tagParam.name
-		local docText = tagParam.desc or tagParam.doc
-		local found = members.byName(params, paramName)
+	local ovParams, isSec = fnNode and fnNode.overloadParams, fnNode ~= nil and fnNode.isSecondaryOverload
+	for _, tp in paramTags do
+		local found, docText = members.byName(params, tp.name), tp.desc or tp.doc
 		if found ~= nil then
-			-- Keep any trailing comment doc when `@param` only supplies a type override.
 			found.doc = docText or found.doc
-			if tagParam.type ~= nil and (overrideType or found.type == nil) then
-				found.type = resolveTagType(tagParam.type, genericNames)
+			if tp.type ~= nil and (overrideType or found.type == nil) then
+				found.type = resolveTagType(tp.type, gNames)
 			end
-		elseif not hasCodeParams then
-			table.insert(params, {
-				name = paramName,
-				type = resolveTagType(tagParam.type, genericNames),
-				doc = docText,
-			})
-		elseif not (overloadParams ~= nil and (overloadParams[paramName] or isSecondary)) then
+		elseif not hasCode then
+			table.insert(params, { name = tp.name, type = resolveTagType(tp.type, gNames), doc = docText })
+		elseif not (ovParams ~= nil and (ovParams[tp.name] or isSec)) then
 			diag:warn(
 				"param-mismatch",
-				string.format("@param %s does not match any parameter of %s", paramName, fnName),
+				string.format("@param %s does not match any parameter of %s", tp.name, fnName),
 				file,
 				line
 			)
@@ -631,43 +463,32 @@ function members.mergeParamTags(
 	end
 end
 
---- Merges `@return` tags (or a tag stub's `signature.returns`) by position.
---- Appends extra `@return` tags when the function has no return annotation, or
---- warns on `return-count-mismatch`.
 function members.mergeReturnTags(
 	returns: { any },
 	returnTags: { any },
-	hasReturnAnnotation: boolean,
+	hasRetAnn: boolean,
 	fnName: string,
 	file: string,
 	line: number?,
 	diag: Collector,
 	overrideType: boolean?,
-	genericNames: { [string]: boolean }?
+	gNames: { [string]: boolean }?
 ): boolean
 	local tagReturns = false
-	for i, tagReturn in returnTags do
-		local docText = tagReturn.desc or tagReturn.doc
-		local target = returns[i]
+	for i, tr in returnTags do
+		local target, docText = returns[i], tr.desc or tr.doc
 		if target ~= nil then
 			target.doc = docText or target.doc
-			if tagReturn.type ~= nil and (overrideType or target.type == nil) then
-				target.type = resolveTagType(tagReturn.type, genericNames)
-				tagReturns = true
+			if tr.type ~= nil and (overrideType or target.type == nil) then
+				target.type, tagReturns = resolveTagType(tr.type, gNames), true
 			end
-		elseif #returns == 0 or not hasReturnAnnotation then
-			local row: any = {
-				type = resolveTagType(tagReturn.type, genericNames),
-				doc = docText,
-			}
+		elseif #returns == 0 or not hasRetAnn then
+			local row: any = { type = resolveTagType(tr.type, gNames), doc = docText }
 			if next(row) == nil then
-				-- Mark empty `@return` rows so `emit` encodes `{}` instead of `[]`.
 				emitMod.record(row)
 			end
 			table.insert(returns, row)
-			if tagReturn.type ~= nil then
-				tagReturns = true
-			end
+			tagReturns = tagReturns or tr.type ~= nil
 		else
 			diag:warn(
 				"return-count-mismatch",
@@ -692,25 +513,17 @@ local function buildSignature(
 	dropSelf: boolean?
 ): Signature
 	local qualified = if containerName == "" then name else containerName .. "." .. name
-	local parsedFile: any = mod.parsed
-	local trailingIndex: any = mod.trailingIndex
-	local generics: { segs.Generic } = {}
-	local genericNames: { [string]: boolean } = {}
+	local parsedFile: any, trailingIndex: any = mod.parsed, mod.trailingIndex
+	local generics: { segs.Generic }, gNames: { [string]: boolean }, params: { ParamEntry }, paramLines: { [number]: number } =
+		{}, {}, {}, {}
 	if fnNode ~= nil then
-		generics, genericNames = segs.generics(parsedFile, fnNode.generics, fnNode.genericPacks)
-	end
-
-	local params: { ParamEntry } = {}
-	local paramLines: { [number]: number } = {}
-	if fnNode ~= nil then
-		params, paramLines = segs.paramEntries(parsedFile, fnNode, genericNames)
-		-- Attach a trailing `-- comment` on a parameter's line as its doc,
-		-- excluding the signature's opening line and the return annotation's
-		-- line (when multiple parameters share a line, only the last claims it).
-		local sigLine = if fnNode.location ~= nil then fnNode.location.beginLine else nil
-		local ra = fnNode.returnAnnotation
-		local retLine = if ra ~= nil and ra.location ~= nil then ra.location.beginLine else nil
-		for i, param in params do
+		generics, gNames = segs.generics(parsedFile, fnNode.generics, fnNode.genericPacks)
+		params, paramLines = segs.paramEntries(parsedFile, fnNode, gNames)
+		local sigLine = fnNode.location and fnNode.location.beginLine
+		local retLine = fnNode.returnAnnotation
+			and fnNode.returnAnnotation.location
+			and fnNode.returnAnnotation.location.beginLine
+		for i, p in params do
 			local line = paramLines[i]
 			if
 				trailingIndex ~= nil
@@ -719,20 +532,18 @@ local function buildSignature(
 				and line ~= retLine
 				and (i == #params or paramLines[i + 1] ~= line)
 			then
-				param.doc = comments.trailingText(trailingIndex, line)
+				p.doc = comments.trailingText(trailingIndex, line)
 			end
 		end
 		if dropSelf and params[1] ~= nil and params[1].name == "self" then
 			table.remove(params, 1)
 		end
 	end
-
-	local returnAnnotation = if fnNode ~= nil then fnNode.returnAnnotation else nil
+	local ra = fnNode and fnNode.returnAnnotation
 	local returns: { ReturnEntry } = {}
 	for _, node in members.returnNodes(fnNode) do
-		table.insert(returns, { type = segs.inline(parsedFile, node, genericNames) })
+		table.insert(returns, { type = segs.inline(parsedFile, node, gNames) })
 	end
-
 	members.mergeParamTags(
 		params,
 		doc.params,
@@ -742,58 +553,24 @@ local function buildSignature(
 		memberLine,
 		ctx.diag,
 		true,
-		genericNames,
+		gNames,
 		fnNode
 	)
-	local tagReturns = members.mergeReturnTags(
-		returns,
-		doc.returns,
-		returnAnnotation ~= nil,
-		qualified,
-		mod.id,
-		memberLine,
-		ctx.diag,
-		true,
-		genericNames
-	)
-
-	-- Keep `callee` separate from `segs` so re-exports can swap the callee name
-	-- without rebuilding the parameter/return display.
-	local sig: Signature = {
-		callee = members.callee(containerName, accessor, name),
-		segs = {},
-		params = params,
-		returns = returns,
-		-- Slice the full return annotation (including outer parentheses on
-		-- multi-returns like `(Widget, string)`) for `signatureSegs`.
-		__generics = generics,
-		__annotationTail = if returnAnnotation ~= nil
-			then segs.inline(parsedFile, returnAnnotation, genericNames)
-			else nil,
-		__tagReturns = if tagReturns then true else nil,
+	local tagReturns =
+		members.mergeReturnTags(returns, doc.returns, ra ~= nil, qualified, mod.id, memberLine, ctx.diag, true, gNames)
+	local sig: Signature =
+		{ callee = members.callee(containerName, accessor, name), segs = {}, params = params, returns = returns }
+	ctx.sigMeta[sig] = {
+		generics = generics,
+		annotationTail = if ra ~= nil then segs.inline(parsedFile, ra, gNames) else nil,
+		tagReturns = if tagReturns then true else nil,
 	}
-	sig.segs = members.signatureSegs(sig)
+	sig.segs = members.signatureSegs(ctx, sig)
 	return sig
 end
 
---- Constructs a synthetic field descriptor so tag-declared and callable-module
---- members go through `buildFn` / `buildProp` just like AST-discovered fields.
 function members.pseudoField(name: string, value: any, isColonMethod: boolean, span: any): any
 	return { name = name, value = value, isColonMethod = isColonMethod, keySpan = span, defSpan = span }
-end
-
---- Returns the class local referenced by a metatable type alias in either
---- `typeof(setmetatable(_, Class))` or `setmetatable<_, typeof(Class)>`.
-members.setmetatableTypeClassLocal = parseMod.setmetatableTypeClassLocal
-
---- Detects same-module constructors returning `setmetatable(_, Class)` directly
---- or via `local self = setmetatable(_, Class); ...; return self`.
-local function constructedSym(mod: ModuleData, fnNode: any): any?
-	local classLocal = parseMod.constructedClassLocal(fnNode)
-	if classLocal == nil or mod.surface == nil then
-		return nil
-	end
-	return mod.surface.env[classLocal]
 end
 
 function members.buildFn(
@@ -803,77 +580,62 @@ function members.buildFn(
 	field: SymField,
 	doc: ParsedDoc,
 	secondaryDesc: string?,
-	ownerSym: SymValue?
+	ownerSym: SymValue?,
+	sigFnNode: any?
 ): FnMember
-	local name = field.name
-	local isColon = field.isColonMethod
-	local isMetamethod = surfaceMod.isMetamethod(name)
-	local placingKind = if doc.placing ~= nil then doc.placing.kind else nil
-	local fnNode = field.value.fnNode
+	local name, isColon, isMeta = field.name, field.isColonMethod, surfaceMod.isMetamethod(field.name)
+	local placingKind, bodyFnNode = doc.placing and doc.placing.kind, field.value.fnNode
+	local fnNode = sigFnNode or bodyFnNode
 	local isSelf = not isColon and isIdentName(name) and surfaceMod.isSelfMethod(fnNode)
-	local kind = "function"
-	if isMetamethod then
-		kind = "metamethod"
-	elseif isColon or placingKind == "method" or isSelf then
-		kind = "method"
-	end
-	if placingKind == "function" then
-		kind = "function"
-	end
-	local accessor = if kind == "method" then ":" else "."
-	-- Dot-defined methods with an explicit `self` parameter (`function T.f(self: T, ...)`)
-	-- display with `:` syntax (`T:f(...)`) and omit `self` from the parameter list.
-	local dropSelf = kind == "method" and isSelf
-	local memberLine = field.defSpan and field.defSpan.beginLine
-	local visibility = members.visibilityOf(name, doc, isMetamethod)
-
+	local kind = if placingKind == "function"
+		then "function"
+		elseif isMeta then "metamethod"
+		elseif isColon or placingKind == "method" or isSelf then "method"
+		else "function"
 	local fn: FnMember = {
 		id = members.memberId(mod.id, "fn", containerName, name),
 		name = name,
 		kind = kind,
 		doc = members.mergeDescs(doc.desc, secondaryDesc),
 		tags = members.buildBadges(doc),
-		visibility = visibility,
-		signature = buildSignature(ctx, mod, containerName, name, accessor, fnNode, doc, memberLine, dropSelf),
+		visibility = members.visibilityOf(name, doc, isMeta),
+		signature = buildSignature(
+			ctx,
+			mod,
+			containerName,
+			name,
+			if kind == "method" then ":" else ".",
+			fnNode,
+			doc,
+			field.defSpan and field.defSpan.beginLine,
+			kind == "method" and isSelf
+		),
 		errors = {},
 		source = members.span(mod.id, field.defSpan),
 	}
 	if fn.tags.deprecated == nil then
-		local depAttr = parseMod.extractDeprecationAttr(mod.parsed, fnNode)
-		if depAttr ~= nil then
-			fn.tags.deprecated = deprecatedBadge(nil, depAttr.note)
+		local dep = parseMod.extractDeprecationAttr(mod.parsed, bodyFnNode or fnNode)
+		if dep ~= nil then
+			fn.tags.deprecated = deprecatedBadge(nil, dep.note)
 		end
 	end
 	for _, err in doc.errors do
 		table.insert(fn.errors, { type = err.type, doc = err.desc })
 	end
-	-- Fill `yields` and `realm` from AST body signals only when the doc block
-	-- did not set them explicitly.
-	if fn.tags.yields ~= true and detectMod.yields(ctx.graph, mod, fnNode, ownerSym) then
+	if fn.tags.yields ~= true and detectMod.yields(ctx.graph, mod, bodyFnNode, ownerSym) then
 		fn.tags.yields = true
 	end
-	if fn.tags.realm == nil then
-		fn.tags.realm = detectMod.realm(ctx.graph, mod, fnNode, ownerSym)
+	fn.tags.realm = fn.tags.realm
+		or detectMod.realm(ctx.graph, mod, bodyFnNode, ownerSym)
+		or (if field.branchRealm ~= nil then { field.branchRealm } else nil)
+	local classLocal = parseMod.constructedClassLocal(bodyFnNode)
+	if classLocal ~= nil and mod.surface ~= nil and mod.surface.env[classLocal] ~= nil then
+		ctx.constructsSym[fn] = mod.surface.env[classLocal]
 	end
-	local sym = constructedSym(mod, fnNode)
-	if sym ~= nil then
-		fn.__constructsSym = sym
-	end
-	if field.value.returnedRequire ~= nil then
-		fn.__returnedRequire = mod.requireTargets[field.value.returnedRequire]
+	if field.value.returnedRequire ~= nil and mod.requireTargets[field.value.returnedRequire] ~= nil then
+		ctx.returnedRequire[fn] = mod.requireTargets[field.value.returnedRequire]
 	end
 	return fn
-end
-
---- If `value` is a table already registered as a container (e.g., an alias
---- `Z.boolean = Z.bool` where `Z.bool` became the nested section), returns a
---- reference segment linking to that container's ID.
-local function containerType(ctx: Ctx, value: any): { Seg }?
-	if value.kind ~= "table" then
-		return nil
-	end
-	local container = ctx.containerOfSym[members.symKey(value)]
-	return if container ~= nil then { { text = container.name, id = container.id } } else nil
 end
 
 function members.buildProp(
@@ -885,68 +647,54 @@ function members.buildProp(
 	secondaryDesc: string?,
 	ownerSym: SymValue?
 ): PropMember
-	local name = field.name
-	local visibility = members.visibilityOf(name, doc)
-	local parsedFile: any = mod.parsed
-
-	-- Prefer `@prop` tag types, then explicit AST type annotations/casts (falling
-	-- back to the owning table's type annotation when unannotated or cast to a
-	-- placeholder `any`), and finally literal/constructor value inference.
-	local typeNode = field.declaredType or field.value.castType or field.value.annotation
+	local name, typeNode = field.name, field.declaredType or field.value.castType or field.value.annotation
 	local isAny = typeNode ~= nil
 		and typeNode.tag == "reference"
 		and typeNode.prefix == nil
 		and typeNode.name ~= nil
 		and typeNode.name.text == "any"
 	local ownerEntry = if typeNode == nil or isAny then detectMod.ownerFieldEntry(mod, ownerSym, name) else nil
-	if ownerEntry ~= nil and ownerEntry.value ~= nil then
-		typeNode = ownerEntry.value
-	end
-	local typeSegs: { Seg }? = nil
-	local inferred = false
+	typeNode = if ownerEntry ~= nil and ownerEntry.value ~= nil then ownerEntry.value else typeNode
+	local typeSegs: { Seg }?, inferred = nil, false
 	if doc.placingType ~= nil then
 		typeSegs = members.tagType(doc.placingType, nil)
 	elseif typeNode ~= nil then
-		typeSegs = segs.inline(parsedFile, typeNode, nil)
+		typeSegs = segs.inline(mod.parsed, typeNode, nil)
 	else
-		typeSegs = containerType(ctx, field.value) or inferMod.fromValue(field.value)
+		local container = if field.value.kind == "table" then ctx.containerOfSym[members.symKey(field.value)] else nil
+		typeSegs = if container ~= nil
+			then { { text = container.name, id = container.id } }
+			else inferMod.fromValue(field.value)
 		inferred = typeSegs ~= nil
 	end
-
-	local desc = members.mergeDescs(doc.desc, secondaryDesc)
-	if desc == nil and field.trailingDesc ~= nil then
-		desc = field.trailingDesc
-	end
-	desc = members.mergeDescs(desc, doc.placingDesc)
-
-	local badges = members.buildBadges(doc)
-	local mountRealm = false
+	local badges, mountRealm = members.buildBadges(doc), false
 	if badges.realm == nil then
 		badges.realm = detectMod.propRealm(field.value)
-		mountRealm = badges.realm ~= nil
+			or (if field.branchRealm ~= nil then { field.branchRealm } else nil)
+		mountRealm = badges.realm ~= nil and field.branchRealm == nil
 	end
-
-	return {
+	local prop: PropMember = {
 		id = members.memberId(mod.id, "prop", containerName, name),
 		name = name,
 		kind = "prop",
 		type = typeSegs,
-		doc = desc,
+		doc = members.mergeDescs(members.mergeDescs(doc.desc, secondaryDesc) or field.trailingDesc, doc.placingDesc),
 		tags = badges,
-		visibility = visibility,
+		visibility = members.visibilityOf(name, doc),
 		readonly = doc.flags.readonly == true or field.readonly == true or detectMod.propReadonly(mod, ownerSym, name),
 		source = members.span(mod.id, field.defSpan),
-		-- Mark value-inferred types so a later `@prop x T` tag stub can override them.
-		__inferred = if inferred then true else nil,
-		-- Record unresolved call expressions (`IsServer and Registry.new()`) so
-		-- `finalize` can infer the property type from the callee's return annotation.
-		__inferCall = if typeSegs == nil and surfaceMod.unguard(field.value).calleeValue ~= nil
-			then field.value
-			else nil,
-		-- Mark guard-detected realms so `finalize` can clear them if the guarded
-		-- call turns out to return a boolean predicate rather than a realm mount.
-		__mountRealm = if mountRealm then true else nil,
 	}
+	local inferCall = if typeSegs == nil and surfaceMod.unguard(field.value).calleeValue ~= nil
+		then field.value
+		else nil
+	if inferred or inferCall ~= nil or mountRealm then
+		ctx.propMeta[prop] = {
+			inferred = if inferred then true else nil,
+			inferCall = inferCall,
+			mountRealm = if mountRealm then true else nil,
+		}
+	end
+	return prop
 end
 
 function members.newContainer(
@@ -958,8 +706,6 @@ function members.newContainer(
 	within: string?
 ): ClassEntry
 	local class: ClassEntry = {
-		-- Qualify nested class IDs with `within` so same-named nested tables
-		-- under different parents do not collide.
 		id = members.memberId(mod.id, "class", within, name),
 		name = name,
 		doc = if doc.desc ~= "" then doc.desc else nil,
@@ -971,154 +717,39 @@ function members.newContainer(
 	}
 	members.registerContainer(ctx, name, class)
 	if within ~= nil then
-		-- Register both the short name (`Oklab`) and qualified name (`Color.Oklab`) for `@within`.
 		members.registerContainer(ctx, within .. "." .. name, class)
 	end
 	return class
 end
 
-export type MemberSink = {
-	members: { Member },
-	classes: { ClassEntry },
-	reexports: { ReexportEntry },
-	within: string?,
-}
-
---- Routes members to `container.members` while forwarding discovered classes
---- and re-exports to the enclosing module's lists.
 function members.sinks(container: any, from: any, within: string?): MemberSink
-	return {
-		members = container.members,
-		classes = from.classes,
-		reexports = from.reexports,
-		within = within,
-	}
+	return { members = container.members, classes = from.classes, reexports = from.reexports, within = within }
 end
 
---- Returns the highest-priority doc block for a field: a later `function M.f`
---- definition block, the table field's own block, or the assigned local's block.
 function members.docBlockOf(field: any): any?
 	return field.defDoc or field.fieldDoc or field.value.defDoc
 end
 
-local function tryAddReexport(
-	ctx: Ctx,
-	mod: ModuleData,
-	containerName: string,
-	field: any,
-	doc: ParsedDoc,
-	secondaryDesc: string?,
-	owner: any,
-	out: any,
-	mounted: any
-): boolean
-	if mounted.kind ~= "require" and mounted.kind ~= "import" then
-		return false
+local function hasNamespaceContent(value: SymValue, doc: ParsedDoc): boolean
+	if (doc.placing ~= nil and doc.placing.kind == "class") or value.metatable ~= nil then
+		return true
 	end
-	-- Emit a re-export when the target module resolved (or matched a
-	-- configured runtime alias), or fall through to `buildProp`.
-	local isImport = mounted.kind == "import"
-	local base = if isImport then mounted.base else mounted
-	local targetModule = if base ~= nil then mod.requireTargets[base] else nil
-	local external = if base ~= nil then mod.externalRequires[base] else nil
-	if external == nil and targetModule == nil then
-		return false
-	end
-	local value = field.value
-	table.insert(out.reexports, {
-		id = members.memberId(mod.id, "reexport", out.within, field.name),
-		name = field.name,
-		within = out.within,
-		targetModule = if external ~= nil then external.spelling else targetModule,
-		targetMember = if isImport then table.concat(mounted.path or {}, ".") else nil,
-		url = if external ~= nil then external.url else nil,
-		doc = if doc.desc ~= "" then doc.desc else nil,
-		realm = tagsMod.realmList(doc.flags) or detectMod.propRealm(value),
-		__external = if external ~= nil then true else nil,
-		__path = if external == nil and isImport then mounted.path else nil,
-		__line = if external == nil then field.keySpan.beginLine else nil,
-		__sink = if external == nil and isImport then out.members else nil,
-		__prop = if external == nil and isImport
-			then members.buildProp(ctx, mod, containerName, field, doc, secondaryDesc, owner)
-			else nil,
-	})
-	if external ~= nil and ctx.externals[external.spelling] == nil then
-		ctx.externals[external.spelling] = { url = external.url, alias = external.alias, path = external.path }
-	end
-	return true
-end
-
-local function resolveFieldDoc(
-	ctx: Ctx,
-	mod: ModuleData,
-	owner: any,
-	field: any,
-	mounted: any,
-	out: any?
-): (ParsedDoc?, string?, any?)
-	local block = members.docBlockOf(field)
-	local value = field.value
-	if out == nil then
-		if block == nil then
-			return nil, nil, nil
-		end
-		local sidecarDoc = members.parseTags(ctx, block)
-		if sidecarDoc.within == nil then
-			return nil, nil, nil
-		end
+	for _, f in value.fields or {} do
+		local fk = surfaceMod.unguard(f.value).kind
 		if
-			not sidecarDoc.flags.ignore
-			and value.kind ~= "function"
-			and (value.kind == "table" or mounted.kind == "require" or mounted.kind == "import")
+			fk == "function"
+			or fk == "table"
+			or fk == "require"
+			or fk == "import"
+			or f.defDoc ~= nil
+			or f.fieldDoc ~= nil
 		then
-			return nil, nil, nil
+			return true
 		end
 	end
-	local doc = members.parseBlock(ctx, mod.id, block)
-	if block == nil and mod.claimIndex ~= nil then
-		local ownerEntry = detectMod.ownerFieldEntry(mod, owner, field.name)
-		local entryBlock = if ownerEntry ~= nil and ownerEntry.key ~= nil
-			then mod.claimIndex[ownerEntry.key.location.beginLine]
-			else nil
-		if entryBlock ~= nil then
-			doc = members.parseBlock(ctx, mod.id, entryBlock)
-		end
-	end
-	local secondaryDesc: string? = nil
-	if out ~= nil and field.defDoc ~= nil and field.fieldDoc ~= nil then
-		local fieldParsed = members.parseBlock(ctx, mod.id, field.fieldDoc)
-		secondaryDesc = fieldParsed.desc
-	end
-	if doc.flags.ignore then
-		return nil, nil, nil
-	end
-	return doc, secondaryDesc, block
+	return false
 end
 
-local function isNestedContainer(ctx: Ctx, field: any, value: any, doc: ParsedDoc, out: MemberSink?): boolean
-	return out ~= nil
-		and value.kind == "table"
-		and field.declaredType == nil
-		and value.castType == nil
-		and value.annotation == nil
-		and #value.fields > 0
-		-- Tables already registered as containers (including cyclic references)
-		-- render as plain properties linking to the existing container.
-		and ctx.containerOfSym[members.symKey(value)] == nil
-		-- Keep `_`-prefixed and `@private` tables as properties so they can
-		-- carry `visibility = "private"` instead of becoming public sections.
-		and members.visibilityOf(field.name, doc) == "public"
-		-- A non-`@class` placing tag (`@prop Defaults { size: number }`) or
-		-- `@readonly` marks the table as a single property rather than a namespace section.
-		and (doc.placing == nil or doc.placing.kind == "class")
-		and not doc.flags.readonly
-end
-
---- Builds members from `sym.fields` into `out` (or queues only `@within`
---- members into `ctx.pendingMoves` when `out` is `nil` for a non-surfaced
---- sidecar module). `ownerSym` overrides the table that `self` and readonly
---- detection resolve against (used when harvesting metamethods from a
---- metatable attached to `ownerSym`).
 function members.buildMembers(
 	ctx: Ctx,
 	mod: ModuleData,
@@ -1127,68 +758,147 @@ function members.buildMembers(
 	out: MemberSink?,
 	ownerSym: any?
 )
-	local owner = ownerSym or sym
-	local overloadCounts: { [string]: number } = {}
-	local fieldList: { SymField }? = sym.fields
-	if fieldList == nil then
-		return
+	local owner, overloadCounts = ownerSym or sym, {} :: { [string]: number }
+	local function emitMember(member: any, value: SymValue, doc: ParsedDoc)
+		ctx.valueSym[member] = members.symKey(value)
+		if doc.within ~= nil and (out == nil or doc.within ~= containerName) then
+			table.insert(ctx.pendingMoves, { member = member, targetName = doc.within, fromModule = mod.id })
+		elseif out ~= nil then
+			table.insert(out.members, member)
+		end
 	end
-	for _, field in fieldList do
-		-- Skip string keys containing dots (`M["A.b"]`), which would collide
-		-- with nested container member IDs (`M.A.b`), unless it is a `[K]` indexer.
+	local function addFn(fn: FnMember, value: SymValue, doc: ParsedDoc)
+		local count = (overloadCounts[fn.id] or 0) + 1
+		overloadCounts[fn.id] = count
+		if count > 1 then
+			fn.id, fn.overload = fn.id .. ":" .. tostring(count), true
+		end
+		emitMember(fn, value, doc)
+	end
+
+	for _, field in (sym.fields or {}) :: { SymField } do
 		if not (field.name:sub(1, 1) == "[" and field.name:sub(-1) == "]") and field.name:find(".", 1, true) ~= nil then
 			continue
 		end
-		local value = field.value
-		-- Unwrap realm-guarded mounts (`IsServer() and require(X)`) so they
-		-- emit as re-exports with a realm badge.
-		local mounted = surfaceMod.unguard(value)
-		local doc, secondaryDesc, block = resolveFieldDoc(ctx, mod, owner, field, mounted, out)
-		if doc == nil then
-			continue
-		end
-
-		if out ~= nil and tryAddReexport(ctx, mod, containerName, field, doc, secondaryDesc, owner, out, mounted) then
-			continue
-		end
-
-		local member: any = nil
-		if value.kind == "function" then
+		local value, mounted, block = field.value, surfaceMod.unguard(field.value), members.docBlockOf(field)
+		if out == nil then
+			if block == nil then
+				continue
+			end
+			local sDoc = tagsMod.parseBlock(block)
 			if
-				block == nil
-				and surfaceMod.isMetamethod(field.name)
-				and not (field.isDeclared and field.name ~= "__index" and field.name ~= "__newindex")
+				sDoc.within == nil
+				or (
+					not sDoc.flags.ignore
+					and value.kind ~= "function"
+					and (value.kind == "table" or mounted.kind == "require" or mounted.kind == "import")
+				)
 			then
-				continue -- skip undocumented metamethods (`__index`, `__newindex`, etc.)
+				continue
 			end
-			member = members.buildFn(ctx, mod, containerName, field, doc, secondaryDesc, owner)
-			local count = (overloadCounts[member.id] or 0) + 1
-			overloadCounts[member.id] = count
-			if count > 1 then
-				member.id = member.id .. ":" .. tostring(count)
+		end
+		local doc = members.parseBlock(ctx, mod.id, block)
+		if block == nil and mod.claimIndex ~= nil then
+			local oe = detectMod.ownerFieldEntry(mod, owner, field.name)
+			if oe ~= nil and oe.key ~= nil and mod.claimIndex[oe.key.location.beginLine] ~= nil then
+				doc = members.parseBlock(ctx, mod.id, mod.claimIndex[oe.key.location.beginLine])
 			end
-		elseif out ~= nil and isNestedContainer(ctx, field, value, doc, out) then
+		end
+		if doc.flags.ignore then
+			continue
+		end
+		local secDesc = if out ~= nil
+				and field.defDoc ~= nil
+				and field.fieldDoc ~= nil
+			then members.parseBlock(ctx, mod.id, field.fieldDoc).desc
+			else nil
+
+		local castType = field.declaredType or (if value.kind ~= "table" then value.castType else nil)
+		local castFnTypes = if castType ~= nil then surfaceMod.collectFunctionTypes(castType) else nil
+		if castFnTypes ~= nil and #castFnTypes == 1 and value.kind == "literal" and value.valueKind == "nil" then
+			castFnTypes = nil
+		end
+
+		if castFnTypes == nil and out ~= nil and (mounted.kind == "require" or mounted.kind == "import") then
+			local isImp = mounted.kind == "import"
+			local base = if isImp then mounted.base else mounted
+			local targetMod, ext = base and mod.requireTargets[base], base and mod.externalRequires[base]
+			if targetMod ~= nil or ext ~= nil then
+				local reexport: ReexportEntry = {
+					id = members.memberId(mod.id, "reexport", out.within, field.name),
+					name = field.name,
+					within = out.within,
+					targetModule = if ext ~= nil then ext.spelling else targetMod :: string,
+					targetMember = if isImp then table.concat(mounted.path or {}, ".") else nil,
+					url = ext and ext.url,
+					doc = if doc.desc ~= "" then doc.desc else nil,
+					realm = tagsMod.realmList(doc.flags)
+						or detectMod.propRealm(value)
+						or (if field.branchRealm ~= nil then { field.branchRealm } else nil),
+				}
+				ctx.reexportMeta[reexport] = {
+					external = if ext ~= nil then true else nil,
+					path = if ext == nil and isImp then mounted.path else nil,
+					line = if ext == nil then field.keySpan.beginLine else nil,
+					sink = if ext == nil then out.members else nil,
+					prop = if ext == nil
+						then members.buildProp(ctx, mod, containerName, field, doc, secDesc, owner)
+						else nil,
+					containerName = containerName,
+				}
+				table.insert(out.reexports, reexport)
+				if ext ~= nil and ctx.externals[ext.spelling] == nil then
+					ctx.externals[ext.spelling] = { url = ext.url, alias = ext.alias, path = ext.path }
+				end
+				continue
+			end
+		end
+
+		if castFnTypes ~= nil then
+			local fnNodes, ovParams: { [string]: boolean }? = {} :: { any }, if #castFnTypes > 1 then {} else nil
+			for _, ft in castFnTypes do
+				local fnNode = surfaceMod.fnNodeFromType(ft)
+				table.insert(fnNodes, fnNode)
+				if ovParams ~= nil then
+					for _, pair in fnNode.parameters or {} do
+						if pair.node ~= nil and pair.node.name ~= nil then
+							ovParams[pair.node.name.text] = true
+						end
+					end
+				end
+			end
+			for i, fnNode in fnNodes do
+				fnNode.overloadParams, fnNode.isSecondaryOverload = ovParams, i > 1
+				addFn(members.buildFn(ctx, mod, containerName, field, doc, secDesc, owner, fnNode), value, doc)
+			end
+		elseif value.kind == "function" then
+			if
+				block ~= nil
+				or not surfaceMod.isMetamethod(field.name)
+				or (field.isDeclared and field.name ~= "__index" and field.name ~= "__newindex")
+			then
+				addFn(members.buildFn(ctx, mod, containerName, field, doc, secDesc, owner), value, doc)
+			end
+		elseif
+			out ~= nil
+			and value.kind == "table"
+			and field.declaredType == nil
+			and value.castType == nil
+			and value.annotation == nil
+			and #value.fields > 0
+			and ctx.containerOfSym[members.symKey(value)] == nil
+			and members.visibilityOf(field.name, doc) == "public"
+			and (doc.placing == nil or doc.placing.kind == "class")
+			and not doc.flags.readonly
+			and hasNamespaceContent(value, doc)
+		then
 			local nestedName = containerName .. "." .. field.name
 			local nested = members.newContainer(ctx, mod, field.name, doc, field.defSpan, containerName)
 			ctx.containerOfSym[members.symKey(value)] = nested
 			members.buildMembers(ctx, mod, nestedName, value, members.sinks(nested, out, nestedName))
 			table.insert(out.classes, nested)
-			continue
 		else
-			member = members.buildProp(ctx, mod, containerName, field, doc, secondaryDesc, owner)
-		end
-
-		-- Record the underlying `SymValue` key so `finalize` can distinguish
-		-- aliases of the same value from collisions between two distinct definitions.
-		member.__valueSym = members.symKey(value)
-
-		if doc.within ~= nil and (out == nil or doc.within ~= containerName) then
-			table.insert(ctx.pendingMoves, { member = member, targetName = doc.within, fromModule = mod.id })
-			continue
-		end
-
-		if out ~= nil then
-			table.insert(out.members, member)
+			emitMember(members.buildProp(ctx, mod, containerName, field, doc, secDesc, owner), value, doc)
 		end
 	end
 end

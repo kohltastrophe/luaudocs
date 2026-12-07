@@ -196,4 +196,51 @@ return function()
 		nil,
 		"a local shadowing a datatype infers nothing"
 	)
+
+	-- INV-10: infer.optional checks precedence before trailing '?' and handles `A | nil`
+	local function optText(s: string): string
+		return segs.text(infer.optional({ s }) :: any)
+	end
+	t.eq(
+		{
+			optText("() -> string?"),
+			optText("A | nil"),
+			optText("A & B"),
+			optText("string?"),
+		},
+		{
+			"(() -> string?)?",
+			"A | nil",
+			"(A & B)?",
+			"string?",
+		},
+		"INV-10: infer.optional wraps function/intersection types before trailing '?' and avoids double-optional on A | nil"
+	)
+
+	-- Decision 3: engine service propertyTypes + if-expression uniform/optional branches
+	eqEngine(
+		typeOf({ 'local Players = game:GetService("Players")', "local M = {}", "M.x = Players.LocalPlayer", "return M" }),
+		"Player",
+		"Decision 3: engine service property type inference (Players.LocalPlayer -> Player)"
+	)
+	eqEngine(
+		typeOf({
+			'local UIS = game:GetService("UserInputService")',
+			"local M = {}",
+			"M.x = UIS.TouchEnabled",
+			"return M",
+		}),
+		"boolean",
+		"Decision 3: engine service property type inference (UserInputService.TouchEnabled -> boolean)"
+	)
+	t.eq(
+		typeOf({
+			"local M = {}",
+			"M.x = if flag then 'a' else nil",
+			"M.y = if flag then nil else 'b'",
+			"return M",
+		}),
+		"string?",
+		"Decision 3: if-expression with nil branch infers optional type"
+	)
 end

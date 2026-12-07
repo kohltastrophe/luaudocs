@@ -1,53 +1,34 @@
 --!strict
-
---- Seam over Lute's `@std/syntax/parser`, `.d.luau` declaration normalization,
---- and `@[deprecated]` attribute extraction. Every CST access quirk lives here:
----   * spans are 1-based `{beginLine, beginColumn, endLine, endColumn}` (`endColumn` is exclusive)
----   * comments are trivia on tokens: `leadingTrivia` of the next token, or
----     `trailingTrivia` of the last token on the line for same-line comments
----   * trivia text includes delimiters (`"--- x"`, `"--[=[ .. ]=]"`), no newline
----   * EOF comments hang off `cst.eof.leadingTrivia`
----   * statement tags are lowercase: `local`, `function`, `localfunction`, `assign`,
----     `typealias`, `return`, `expression`, ...
----   * function attributes: `stat.func.attributes[i] = {kind="attribute", token, location}`
----   * `.d.luau` `declare` constructs are normalized into span-preserving standard Luau
----     with original declaration metadata recorded in `Parsed.decls`
+--- Seam over Lute's `@std/syntax/parser`, linear comment lexer, `.d.luau`
+--- declaration normalizer (INV-16), and `@[deprecated]` parser (INV-17).
 
 local parser = require("@std/syntax/parser")
 local util = require("./util")
 
 export type Span = { beginLine: number, beginColumn: number, endLine: number, endColumn: number }
-
-export type Comment = {
-	kind: "line" | "block",
-	text: string, -- raw, including delimiters
-	span: Span,
-	trailing: boolean, -- sits after code on its line
-}
-
+export type Comment = { kind: "line" | "block", text: string, span: Span, trailing: boolean }
 export type DeclMeta = {
-	classes: { [number]: { name: string } },
+	classes: { [number]: { name: string, extends: string? } },
 	functions: { [number]: { name: string } },
 	globals: { [number]: { name: string } },
 	classMethods: { [number]: { name: string } },
 	classProps: { [number]: { name: string, readonly: boolean } },
 	classIndexers: { [number]: { readonly: boolean } },
 }
-
-export type Parsed = {
-	cst: any, -- CstParseResult
-	lines: { string }, -- 1-based
-	comments: { Comment }, -- source order
-	decls: DeclMeta?,
-}
-
-export type ParsedModule = Parsed
+export type Parsed = { cst: any, lines: { string }, comments: { Comment }, decls: DeclMeta? }
 
 local parse = {}
 
---- Walks CST nodes rooted at `root`. `visit` returns `false` to skip descending
---- into a node. `seen` prevents cycles on shared CST nodes, and `location`
---- span tables are skipped.
+local LUAU_KEYWORDS: { [string]: boolean } = {}
+for kw in
+	("and break do else elseif end false for function if in local nil not or repeat return then true until while"):gmatch(
+		"%S+"
+	)
+do
+	LUAU_KEYWORDS[kw] = true
+end
+parse.LUAU_KEYWORDS = LUAU_KEYWORDS
+
 function parse.walkNodes(root: any, visit: (node: any) -> boolean?)
 	local seen: { [any]: boolean } = {}
 	local function walkCst(node: any)
@@ -67,23 +48,16 @@ function parse.walkNodes(root: any, visit: (node: any) -> boolean?)
 	walkCst(root)
 end
 
---- Lute spells a table-type or table-expression entry's discriminator as `tag`
---- on some CST nodes and `kind` on others. Centralizing these checks keeps CST
---- quirks out of individual walkers.
 function parse.entryKind(entry: any): string
 	return if type(entry) == "table" then (entry.tag or entry.kind or "") else ""
 end
-
 function parse.isTypeProperty(entry: any): boolean
 	return parse.entryKind(entry) == "property"
 end
-
 function parse.isTypeIndexer(entry: any): boolean
 	return parse.entryKind(entry) == "indexer"
 end
 
---- Steps past parentheses and explicit type instantiations (`f<<T>>`) to the
---- wrapped expression. When `includeCast` is true, also steps through `:: T` assertions.
 function parse.unwrapExpr(node: any, includeCast: boolean?): any
 	while node ~= nil do
 		if node.tag == "group" then
@@ -99,16 +73,13 @@ function parse.unwrapExpr(node: any, includeCast: boolean?): any
 	return node
 end
 
---- Steps past parenthesized `(T)` groups only, preserving nullable `T?` unions.
-function parse.unwrapGroup(typeNode: any): any
-	while typeNode ~= nil and typeNode.tag == "group" do
-		typeNode = typeNode.type
+function parse.unwrapGroup(t: any): any
+	while t ~= nil and t.tag == "group" do
+		t = t.type
 	end
-	return typeNode
+	return t
 end
 
---- Steps past parenthesized `(T)` groups and Lute's postfix-`?` union wrapper
---- (`union` of `T` and a trailing `optional` token) to the underlying type.
 function parse.unwrapType(node: any): any
 	while node ~= nil do
 		if node.tag == "group" then
@@ -128,24 +99,20 @@ function parse.unwrapType(node: any): any
 	return node
 end
 
---- Slices the source text covered by a 1-based CST `span` (`endColumn` is exclusive)
---- from `parsed.lines`, joining multi-line spans with `\n`.
 function parse.sliceSpan(parsed: Parsed, span: Span?): string
 	if span == nil then
 		return ""
 	end
 	local parts: { string } = {}
 	for lineNo = span.beginLine, span.endLine do
-		local lineText = parsed.lines[lineNo] or ""
-		local startCol = if lineNo == span.beginLine then span.beginColumn else 1
-		local endCol = if lineNo == span.endLine then span.endColumn - 1 else #lineText
-		table.insert(parts, lineText:sub(startCol, endCol))
+		local text = parsed.lines[lineNo] or ""
+		local s = if lineNo == span.beginLine then span.beginColumn else 1
+		local e = if lineNo == span.endLine then span.endColumn - 1 else #text
+		table.insert(parts, text:sub(s, e))
 	end
 	return table.concat(parts, "\n")
 end
 
---- Lute sets an explicit typepack default's `.location` to its opening `(`
---- alone, while `closeParens` holds the real end of the span.
 function parse.typeSpan(typeNode: any): Span?
 	if typeNode == nil or typeNode.location == nil then
 		return nil
@@ -168,59 +135,171 @@ function parse.typeSpan(typeNode: any): Span?
 	return span
 end
 
-local function collectComments(cstResult: any): { Comment }
+--- Fast linear Luau comment lexer (handles line/block comments & quoted/long/interp strings).
+local function scanComments(source: string): { Comment }
 	local out: { Comment } = {}
+	local n, i, line, lineStart = #source, 1, 1, 1
+	local hasCode, inInterp = false, false
+	local braceStack: { number } = {}
 
-	local function addTrivia(list: any, trailing: boolean)
-		if type(list) ~= "table" then
-			return
-		end
-		for _, tr in list do
-			if tr.tag == "comment" or tr.tag == "blockcomment" then
-				local kind: "line" | "block" = if tr.tag == "comment" then "line" else "block"
-				table.insert(out, {
-					kind = kind,
-					text = tr.text,
-					span = tr.location,
-					trailing = trailing,
-				})
-			end
+	local function advanceNewlines(fromIdx: number, toIdx: number)
+		local nl = source:find("\n", fromIdx, true)
+		while nl ~= nil and nl <= toIdx do
+			line += 1
+			lineStart = nl + 1
+			nl = source:find("\n", nl + 1, true)
 		end
 	end
 
-	parse.walkNodes(cstResult, function(node)
-		if node.kind ~= "token" then
-			return true
+	local function skipEscape(hit: number): number
+		if source:sub(hit + 1, hit + 1) == "\n" then
+			line += 1
+			lineStart = hit + 2
+			return hit + 2
+		elseif source:sub(hit + 1, hit + 2) == "\r\n" then
+			line += 1
+			lineStart = hit + 3
+			return hit + 3
 		end
-		addTrivia(node.leadingTrivia, false)
-		addTrivia(node.trailingTrivia, true)
-		-- A token's only table children are the trivia lists harvested above.
-		return false
-	end)
-	table.sort(out, function(a: Comment, b: Comment)
-		if a.span.beginLine ~= b.span.beginLine then
-			return a.span.beginLine < b.span.beginLine
+		return hit + 2
+	end
+
+	local function skipLongBracket(startIdx: number, eq: string): number
+		local closePat = "]" .. eq .. "]"
+		local closeAt = source:find(closePat, startIdx + 2 + #eq, true)
+		local endIdx = if closeAt ~= nil then closeAt + #closePat - 1 else n
+		advanceNewlines(startIdx, endIdx)
+		return endIdx
+	end
+
+	while i <= n do
+		if inInterp then
+			local hit = source:find("[\\`{\n]", i)
+			if hit == nil then
+				break
+			end
+			local c = source:sub(hit, hit)
+			if c == "\\" then
+				i = skipEscape(hit)
+			elseif c == "\n" then
+				line, lineStart, hasCode, i = line + 1, hit + 1, true, hit + 1
+			elseif c == "{" then
+				table.insert(braceStack, 0)
+				inInterp, hasCode, i = false, true, hit + 1
+			else
+				inInterp, i = false, hit + 1
+			end
+			continue
 		end
-		return a.span.beginColumn < b.span.beginColumn
-	end)
+
+		local hit = source:find("[\"'`%-%[%]{}\n]", i)
+		if hit == nil then
+			break
+		end
+		if not hasCode and hit > i then
+			local nonWs = source:find("%S", i)
+			if nonWs ~= nil and nonWs < hit then
+				hasCode = true
+			end
+		end
+		i = hit
+		local c = source:sub(i, i)
+		if c == "\n" then
+			line, lineStart, hasCode, i = line + 1, i + 1, false, i + 1
+		elseif c == '"' or c == "'" then
+			hasCode, i = true, i + 1
+			local pat = if c == '"' then '[\\"\n]' else "[\\'\n]"
+			while i <= n do
+				local h = source:find(pat, i)
+				if h == nil then
+					i = n + 1
+					break
+				end
+				local ch = source:sub(h, h)
+				if ch == "\\" then
+					i = skipEscape(h)
+				elseif ch == "\n" then
+					line, lineStart, hasCode, i = line + 1, h + 1, false, h + 1
+					break
+				else
+					i = h + 1
+					break
+				end
+			end
+		elseif c == "`" then
+			hasCode, inInterp, i = true, true, i + 1
+		elseif c == "{" then
+			hasCode, i = true, i + 1
+			if #braceStack > 0 then
+				braceStack[#braceStack] += 1
+			end
+		elseif c == "}" then
+			hasCode, i = true, i + 1
+			if #braceStack > 0 then
+				if braceStack[#braceStack] > 0 then
+					braceStack[#braceStack] -= 1
+				else
+					table.remove(braceStack)
+					inInterp = true
+				end
+			end
+		elseif c == "-" and source:sub(i + 1, i + 1) == "-" then
+			local beginLine, beginCol, trailing = line, i - lineStart + 1, hasCode
+			local eq = source:match("^%[(=*)%[", i + 2)
+			if eq ~= nil then
+				local endIdx = skipLongBracket(i + 2, eq)
+				table.insert(out, {
+					kind = "block",
+					text = source:sub(i, endIdx),
+					span = {
+						beginLine = beginLine,
+						beginColumn = beginCol,
+						endLine = line,
+						endColumn = endIdx - lineStart + 2,
+					},
+					trailing = trailing,
+				})
+				i = endIdx + 1
+			else
+				local nl = source:find("\n", i + 2, true)
+				local endIdx = if nl ~= nil then nl - 1 else n
+				if endIdx >= i and source:sub(endIdx, endIdx) == "\r" then
+					endIdx -= 1
+				end
+				table.insert(out, {
+					kind = "line",
+					text = source:sub(i, endIdx),
+					span = {
+						beginLine = beginLine,
+						beginColumn = beginCol,
+						endLine = beginLine,
+						endColumn = endIdx - lineStart + 2,
+					},
+					trailing = trailing,
+				})
+				i = if nl ~= nil then nl else n + 1
+			end
+		elseif c == "[" then
+			hasCode = true
+			local eq = source:match("^%[(=*)%[", i)
+			i = if eq ~= nil then skipLongBracket(i, eq) + 1 else i + 1
+		else
+			hasCode, i = true, i + 1
+		end
+	end
 	return out
 end
 
---- Formats a Lute parser error for user-facing diagnostics. Lute raises errors
---- from inside `@std/syntax` (`@std/syntax/parser.luau:22: parsing failed:`),
---- followed by one `(L, C) - (L, C): message` line per error with 0-based
---- positions. Strip the internal `@std/syntax` prefix, convert positions to
---- 1-based `L:C`, and return the first error's line number for the diagnostic.
 local function describeParseError(raw: string): (string, number?)
 	local body = raw:match("parsing failed:%s*(.*)$") or raw:gsub("^[^\n]-:%d+: ", "")
 	local lines: { string } = {}
 	local first: number? = nil
 	for _, text in util.splitLines(body) do
-		local line, column, message = text:match("^%((%d+), (%d+)%) %- %(%d+, %d+%): (.*)$")
-		if line ~= nil and column ~= nil and message ~= nil then
-			local oneBased = (tonumber(line) :: number) + 1
+		local l, col, msg = text:match("^%((%d+), (%d+)%) %- %(%d+, %d+%): (.*)$")
+		if l ~= nil and col ~= nil and msg ~= nil then
+			local oneBased = (tonumber(l) :: number) + 1
 			first = first or oneBased
-			table.insert(lines, string.format("%d:%d: %s", oneBased, (tonumber(column) :: number) + 1, message))
+			table.insert(lines, string.format("%d:%d: %s", oneBased, (tonumber(col) :: number) + 1, msg))
 		elseif util.trim(text) ~= "" then
 			table.insert(lines, text)
 		end
@@ -228,51 +307,22 @@ local function describeParseError(raw: string): (string, number?)
 	return table.concat(lines, "\n"), first
 end
 
-local LUAU_KEYWORDS: { [string]: boolean } = {
-	["and"] = true,
-	["break"] = true,
-	["do"] = true,
-	["else"] = true,
-	["elseif"] = true,
-	["end"] = true,
-	["false"] = true,
-	["for"] = true,
-	["function"] = true,
-	["if"] = true,
-	["in"] = true,
-	["local"] = true,
-	["nil"] = true,
-	["not"] = true,
-	["or"] = true,
-	["repeat"] = true,
-	["return"] = true,
-	["then"] = true,
-	["true"] = true,
-	["until"] = true,
-	["while"] = true,
-}
-parse.LUAU_KEYWORDS = LUAU_KEYWORDS
-
 local function safeIdent(name: string): string
 	return if LUAU_KEYWORDS[name] then string.rep("_", #name) else name
 end
 
---- Splits `line` into `(codePart, commentPart, nextBlockCommentEq)`, respecting
---- string literals and multi-line `--[=[...]=]` block comments.
-local function splitCodeAndComment(line: string, inBlockComment: string?): (string, string, string?)
-	local n = #line
-	local i = 1
-	if inBlockComment ~= nil then
-		local closePat = "]" .. inBlockComment .. "]"
+--- Splits `line` into `(code, comment, nextBlockEq)`, blanking inline `--[[...]]` to spaces (INV-16).
+local function splitCodeAndComment(line: string, inBlock: string?): (string, string, string?)
+	local n, i, runStart, parts = #line, 1, 1, {} :: { string }
+	if inBlock ~= nil then
+		local closePat = "]" .. inBlock .. "]"
 		local closeAt = line:find(closePat, 1, true)
 		if closeAt == nil then
-			return "", line, inBlockComment
+			return "", line, inBlock
 		end
-		-- Anything before the block comment close cannot be declaration syntax;
-		-- replace with spaces so column offsets of any trailing code stay intact.
-		local afterClose = closeAt + #closePat
-		local restCode, restComment, nextEq = splitCodeAndComment(line:sub(afterClose), nil)
-		return string.rep(" ", afterClose - 1) .. restCode, restComment, nextEq
+		local after = closeAt + #closePat
+		table.insert(parts, string.rep(" ", after - 1))
+		i, runStart = after, after
 	end
 	while i <= n do
 		local hit = line:find("[\"'%-]", i)
@@ -285,40 +335,44 @@ local function splitCodeAndComment(line: string, inBlockComment: string?): (stri
 			i = util.closingQuote(line, i) + 1
 		elseif line:sub(i + 1, i + 1) == "-" then
 			local eq = line:match("^%[(=*)%[", i + 2)
+			if i > runStart then
+				table.insert(parts, line:sub(runStart, i - 1))
+			end
 			if eq ~= nil then
 				local closePat = "]" .. eq .. "]"
 				local closeAt = line:find(closePat, i + 4 + #eq, true)
 				if closeAt ~= nil then
-					i = closeAt + #closePat
+					local after = closeAt + #closePat
+					table.insert(parts, string.rep(" ", after - i))
+					i, runStart = after, after
 				else
-					return line:sub(1, i - 1), line:sub(i), eq
+					return table.concat(parts), line:sub(i), eq
 				end
 			else
-				return line:sub(1, i - 1), line:sub(i), nil
+				return table.concat(parts), line:sub(i), nil
 			end
 		else
 			i += 1
 		end
 	end
-	return line, "", nil
+	if runStart <= n then
+		table.insert(parts, line:sub(runStart))
+	end
+	return table.concat(parts), "", nil
 end
 
---- Scans `code` from `startIdx` to update bracket nesting depth (`()`, `{}`, `[]`,
---- and `<...>` excluding `->`).
-local function updateBracketDepth(code: string, startIdx: number, depth: number, includeAngles: boolean): number
-	local n = #code
-	local i = startIdx
+local function updateBracketDepth(code: string, startIdx: number, depth: number): number
+	local n, i = #code, startIdx
 	while i <= n do
 		local c = code:sub(i, i)
 		if c == '"' or c == "'" then
 			i = util.closingQuote(code, i) + 1
-		elseif c == "(" or c == "{" or c == "[" or (includeAngles and c == "<") then
-			depth += 1
-			i += 1
-		elseif c == ")" or c == "}" or c == "]" or (includeAngles and c == ">" and code:sub(i - 1, i - 1) ~= "-") then
-			depth = math.max(0, depth - 1)
-			i += 1
 		else
+			if c == "(" or c == "{" or c == "[" or c == "<" then
+				depth += 1
+			elseif c == ")" or c == "}" or c == "]" or (c == ">" and code:sub(i - 1, i - 1) ~= "-") then
+				depth = math.max(0, depth - 1)
+			end
 			i += 1
 		end
 	end
@@ -326,87 +380,40 @@ local function updateBracketDepth(code: string, startIdx: number, depth: number,
 end
 
 local function isTypeContinuation(code: string, nextCode: string?): boolean
-	if code:match("[,|&:]%s*$") ~= nil or code:match("%->%s*$") ~= nil then
-		return true
-	end
-	if nextCode ~= nil then
-		return nextCode:match("^%s*[|&:]") ~= nil or nextCode:match("^%s*%->") ~= nil
-	end
-	return false
+	return code:match("[,|&:]%s*$") ~= nil
+		or code:match("%->%s*$") ~= nil
+		or (nextCode ~= nil and (nextCode:match("^%s*[|&:]") ~= nil or nextCode:match("^%s*%->") ~= nil))
 end
 
---- Scans balanced `openCh`/`closeCh` pairs from `startIdx` until `depth == 0`
---- or end-of-line, skipping string literals and `->` arrows.
-local function scanBalanced(
-	code: string,
-	startIdx: number,
-	depth: number,
-	openCh: string,
-	closeCh: string
-): (number, number)
-	local n = #code
-	local i = startIdx
-	while i <= n and depth > 0 do
-		local ch = code:sub(i, i)
-		if ch == '"' or ch == "'" then
-			i = util.closingQuote(code, i) + 1
-		elseif ch == openCh then
-			depth += 1
-			i += 1
-		elseif ch == closeCh and (closeCh ~= ">" or code:sub(i - 1, i - 1) ~= "-") then
-			depth -= 1
-			i += 1
-		else
-			i += 1
-		end
-	end
-	return i, depth
-end
-
---- Advances a function signature scan from `startIdx` on `code`. Returns
---- `(completed, nextStage, nextDepth, seenReturn)` where `completed` is true
---- when the signature finished on this line and needs `" end"` appended.
 local function advanceFnScan(
 	code: string,
-	startIdx: number,
 	stage: string,
 	depth: number,
-	seenReturn: boolean,
+	seenRet: boolean,
 	nextCode: string?
 ): (boolean, string, number, boolean)
-	local n = #code
-	local i = startIdx
+	local n, i = #code, 1
 	while i <= n do
 		local c = code:sub(i, i)
 		if c == '"' or c == "'" then
-			if stage == "return" then
-				seenReturn = true
-			end
+			seenRet = seenRet or stage == "return"
 			i = util.closingQuote(code, i) + 1
 		elseif stage == "generics" then
-			if depth > 0 then
-				i, depth = scanBalanced(code, i, depth, "<", ">")
+			if depth > 0 or c == "<" then
+				i, depth =
+					util.scanBalanced(code, if depth > 0 then i else i + 1, if depth > 0 then depth else 1, "<", ">")
 				if depth == 0 then
 					stage = "params"
 				end
 			elseif c:match("%s") then
 				i += 1
-			elseif c == "<" then
-				i, depth = scanBalanced(code, i + 1, 1, "<", ">")
-				if depth == 0 then
-					stage = "params"
-				end
 			else
 				stage = "params"
 			end
 		elseif stage == "params" then
-			if depth > 0 then
-				i, depth = scanBalanced(code, i, depth, "(", ")")
-				if depth == 0 then
-					stage = "afterParams"
-				end
-			elseif c == "(" then
-				i, depth = scanBalanced(code, i + 1, 1, "(", ")")
+			if depth > 0 or c == "(" then
+				i, depth =
+					util.scanBalanced(code, if depth > 0 then i else i + 1, if depth > 0 then depth else 1, "(", ")")
 				if depth == 0 then
 					stage = "afterParams"
 				end
@@ -417,266 +424,170 @@ local function advanceFnScan(
 			if c:match("%s") then
 				i += 1
 			elseif c == ":" then
-				stage = "return"
-				depth = 0
-				seenReturn = false
-				i += 1
+				stage, depth, seenRet, i = "return", 0, false, i + 1
 			else
 				return true, "done", 0, false
 			end
-		elseif stage == "return" then
-			if code:find("%S", i) ~= nil then
-				seenReturn = true
-			end
-			depth = updateBracketDepth(code, i, depth, true)
+		else
+			seenRet = seenRet or code:find("%S", i) ~= nil
+			depth = updateBracketDepth(code, i, depth)
 			break
 		end
 	end
-	if stage == "afterParams" then
-		if nextCode == nil or nextCode:match("^%s*:") == nil then
-			return true, "done", 0, false
-		end
-	elseif stage == "return" and seenReturn and depth == 0 and not isTypeContinuation(code, nextCode) then
+	if stage == "afterParams" and (nextCode == nil or nextCode:match("^%s*:") == nil) then
+		return true, "done", 0, false
+	elseif stage == "return" and seenRet and depth == 0 and not isTypeContinuation(code, nextCode) then
 		return true, "done", 0, true
 	end
-	return false, stage, depth, seenReturn
+	return false, stage, depth, seenRet
 end
 
-type NormState = {
-	outLines: { string },
-	sliceLines: { string },
-	nextCodes: { [number]: string },
-	decls: DeclMeta,
-	anyDeclared: boolean,
-	inClass: boolean,
-	typeDepth: number,
-	pendingIndexer: boolean,
-	pendingType: boolean,
-	fnStage: string?,
-	fnDepth: number,
-	fnSeenReturn: boolean,
-}
-
-local function finishFnLine(st: NormState, idx: number, rewrittenCode: string, scanTail: string, comment: string)
-	st.sliceLines[idx] = rewrittenCode .. comment
-	local done, nextStage, nextDepth, nextSeen = advanceFnScan(scanTail, 1, "generics", 0, false, st.nextCodes[idx])
-	if done then
-		st.outLines[idx] = rewrittenCode .. " end" .. comment
-	else
-		st.outLines[idx] = rewrittenCode .. comment
-		st.fnStage, st.fnDepth, st.fnSeenReturn = nextStage, nextDepth, nextSeen
-	end
-end
-
-local function rewriteTopLevelDecl(st: NormState, idx: number, code: string, comment: string): boolean
-	local pre, _, name, rest = code:match("^(%s*)declare%s+(class)%s+([A-Za-z_][A-Za-z0-9_]*)(.*)$")
-	if pre == nil then
-		pre, _, name, rest = code:match("^(%s*)declare%s+(extern%s+type)%s+([A-Za-z_][A-Za-z0-9_]*)(.*)$")
-	end
-	if pre ~= nil and name ~= nil and rest ~= nil then
-		st.anyDeclared = true
-		st.decls.classes[idx] = { name = name }
-		if rest:match("%send%s*$") or rest:match("^end%s*$") then
-			st.outLines[idx] = pre .. "do end" .. comment
-		else
-			st.inClass = true
-			st.outLines[idx] = pre .. "do" .. comment
-		end
-		return true
-	end
-
-	local attrPre, fnName, fnAfter = code:match("^(.-)declare%s+function%s+([A-Za-z_][A-Za-z0-9_]*)(.*)$")
-	if attrPre ~= nil and fnName ~= nil and fnAfter ~= nil then
-		st.anyDeclared = true
-		st.decls.functions[idx] = { name = fnName }
-		local rewrittenCode = attrPre .. "local   function " .. safeIdent(fnName) .. fnAfter
-		finishFnLine(st, idx, rewrittenCode, fnAfter, comment)
-		return true
-	end
-
-	local gPre, gName, gRest = code:match("^(%s*)declare%s+([A-Za-z_][A-Za-z0-9_]*)(%s*:.*)$")
-	if gPre ~= nil and gName ~= nil and gRest ~= nil then
-		st.anyDeclared = true
-		st.decls.globals[idx] = { name = gName }
-		local rewrittenCode = gPre .. "local   " .. safeIdent(gName) .. gRest
-		st.outLines[idx] = rewrittenCode .. comment
-		st.sliceLines[idx] = rewrittenCode .. comment
-		st.typeDepth = updateBracketDepth(gRest, 1, 0, true)
-		st.pendingType = st.typeDepth == 0 and isTypeContinuation(gRest, st.nextCodes[idx])
-		return true
-	end
-
-	return false
-end
-
-local function stripAccessMod(code: string): (boolean, number)
-	local _, endRead = code:find("^%s*read%s+")
-	if endRead ~= nil then
-		return true, endRead + 1
-	end
-	local _, endWrite = code:find("^%s*write%s+")
-	if endWrite ~= nil then
-		return false, endWrite + 1
-	end
-	local _, endWs = code:find("^%s*")
-	return false, (endWs or 0) + 1
-end
-
-local function rewriteClassMemberDecl(st: NormState, idx: number, code: string, comment: string): boolean
-	if code:match("^%s*end%s*$") then
-		st.inClass = false
-		return true
-	end
-
-	local fnPre, fnName, fnAfter = code:match("^(.-function%s+)([A-Za-z_][A-Za-z0-9_]*)(.*)$")
-	if fnPre ~= nil and fnName ~= nil and fnAfter ~= nil then
-		st.decls.classMethods[idx] = { name = fnName }
-		local rewrittenCode = fnPre .. safeIdent(fnName) .. fnAfter
-		finishFnLine(st, idx, rewrittenCode, fnAfter, comment)
-		return true
-	end
-
-	local isRead, restPos = stripAccessMod(code)
-	if code:sub(restPos, restPos) == "[" then
-		local idxBody = code:sub(restPos)
-		st.decls.classIndexers[idx] = { readonly = isRead }
-		st.sliceLines[idx] = "type _={" .. idxBody .. comment
-		local d = updateBracketDepth(idxBody, 1, 0, true)
-		if d == 0 and not isTypeContinuation(idxBody, st.nextCodes[idx]) then
-			st.outLines[idx] = "type _={" .. idxBody .. "}" .. comment
-		else
-			st.outLines[idx] = "type _={" .. idxBody .. comment
-			st.typeDepth = d
-			st.pendingIndexer = true
-		end
-		return true
-	end
-
-	local propName, colonPos, propRest = code:match("^([A-Za-z_][A-Za-z0-9_]*)%s*:()(.*)$", restPos)
-	if propName ~= nil and colonPos ~= nil and propRest ~= nil then
-		st.decls.classProps[idx] = { name = propName, readonly = isRead }
-		local col = (colonPos :: number) - 1
-		local head = if col >= 7 then "type _=" .. string.rep(" ", col - 7) else "type _="
-		local rewrittenCode = head .. propRest
-		st.outLines[idx] = rewrittenCode .. comment
-		st.sliceLines[idx] = rewrittenCode .. comment
-		st.typeDepth = updateBracketDepth(propRest, 1, 0, true)
-		st.pendingType = st.typeDepth == 0 and isTypeContinuation(propRest, st.nextCodes[idx])
-		return true
-	end
-
-	return false
-end
-
---- Rewrites Luau `.d.luau` declaration constructs (`declare class`, `declare extern type`,
---- `declare function`, `declare <name>: <Type>`) into span-preserving standard Luau so
---- `@std/syntax/parser` can build a full CST with comments and type spans intact.
 local function normalizeDeclarations(lines: { string }): (string, { string }, DeclMeta, boolean)
-	local codeLines: { string } = {}
-	local commentParts: { string } = {}
-	local inBlockComment: string? = nil
-	for idx, line in lines do
-		local code, comment, nextBlockEq = splitCodeAndComment(line, inBlockComment)
-		inBlockComment = nextBlockEq
-		codeLines[idx] = code
-		commentParts[idx] = comment
+	local codeLines, commentParts, nextCodes = {} :: { string }, {} :: { string }, {} :: { [number]: string }
+	local inBlock: string? = nil
+	for idx, l in lines do
+		local c, cm, nb = splitCodeAndComment(l, inBlock)
+		inBlock, codeLines[idx], commentParts[idx] = nb, c, cm
 	end
-
-	local nextCodes: { [number]: string } = {}
 	local upcoming: string? = nil
 	for idx = #lines, 1, -1 do
-		if upcoming ~= nil then
-			nextCodes[idx] = upcoming
-		end
+		nextCodes[idx] = upcoming :: any
 		if util.trim(codeLines[idx]) ~= "" then
 			upcoming = codeLines[idx]
 		end
 	end
 
-	local st: NormState = {
-		outLines = table.clone(lines),
-		sliceLines = table.clone(lines),
-		nextCodes = nextCodes,
-		decls = {
-			classes = {},
-			functions = {},
-			globals = {},
-			classMethods = {},
-			classProps = {},
-			classIndexers = {},
-		},
-		anyDeclared = false,
-		inClass = false,
-		typeDepth = 0,
-		pendingIndexer = false,
-		pendingType = false,
-		fnStage = nil,
-		fnDepth = 0,
-		fnSeenReturn = false,
-	}
+	local outLines, sliceLines = table.clone(lines), table.clone(lines)
+	local decls: DeclMeta =
+		{ classes = {}, functions = {}, globals = {}, classMethods = {}, classProps = {}, classIndexers = {} }
+	local anyDeclared, inClass, pendingIndexer, pendingType = false, false, false, false
+	local typeDepth, fnDepth, fnSeenRet = 0, 0, false
+	local fnStage: string? = nil
 
-	for idx = 1, #lines do
-		local code = codeLines[idx]
-		local comment = commentParts[idx]
-		if util.trim(code) == "" then
-			continue
-		end
-
-		local nextCode = st.nextCodes[idx]
-		if st.fnStage ~= nil then
-			local done, nextStage, nextDepth, nextSeen =
-				advanceFnScan(code, 1, st.fnStage, st.fnDepth, st.fnSeenReturn, nextCode)
-			if done then
-				st.outLines[idx] = code .. " end" .. comment
-				st.fnStage = nil
-			else
-				st.fnStage, st.fnDepth, st.fnSeenReturn = nextStage, nextDepth, nextSeen
-			end
-			continue
-		end
-
-		if st.pendingIndexer then
-			st.typeDepth = updateBracketDepth(code, 1, st.typeDepth, true)
-			if st.typeDepth == 0 and not isTypeContinuation(code, nextCode) then
-				st.outLines[idx] = code .. "}" .. comment
-				st.pendingIndexer = false
-			end
-			continue
-		end
-
-		if st.typeDepth > 0 or st.pendingType then
-			st.typeDepth = updateBracketDepth(code, 1, st.typeDepth, true)
-			st.pendingType = st.typeDepth == 0 and isTypeContinuation(code, nextCode)
-			continue
-		end
-
-		if not st.inClass then
-			rewriteTopLevelDecl(st, idx, code, comment)
+	local function finishFn(idx: number, rewritten: string, tail: string, comment: string)
+		local cleanTail, cleanRew = (tail:gsub(";%s*$", "")), (rewritten:gsub(";%s*$", ""))
+		sliceLines[idx] = cleanRew .. comment
+		local done, stage, depth, seen = advanceFnScan(cleanTail, "generics", 0, false, nextCodes[idx])
+		if done then
+			outLines[idx] = cleanRew .. " end" .. comment
 		else
-			if not rewriteClassMemberDecl(st, idx, code, comment) then
-				st.typeDepth = updateBracketDepth(code, 1, st.typeDepth, true)
-				st.pendingType = st.typeDepth == 0 and isTypeContinuation(code, nextCode)
-			end
+			outLines[idx], fnStage, fnDepth, fnSeenRet = cleanRew .. comment, stage, depth, seen
 		end
 	end
 
-	return table.concat(st.outLines, "\n"), st.sliceLines, st.decls, st.anyDeclared
+	for idx = 1, #lines do
+		local code, comment, nextCode = codeLines[idx], commentParts[idx], nextCodes[idx]
+		if util.trim(code) == "" then
+			continue
+		end
+		if fnStage ~= nil then
+			local clean = (code:gsub(";%s*$", ""))
+			local done, stage, depth, seen = advanceFnScan(clean, fnStage, fnDepth, fnSeenRet, nextCode)
+			if done then
+				outLines[idx], fnStage = clean .. " end" .. comment, nil
+			else
+				fnStage, fnDepth, fnSeenRet = stage, depth, seen
+			end
+		elseif pendingIndexer then
+			local clean = (code:gsub(";%s*$", ""))
+			typeDepth = updateBracketDepth(clean, 1, typeDepth)
+			if typeDepth == 0 and not isTypeContinuation(clean, nextCode) then
+				outLines[idx], pendingIndexer = clean .. "}" .. comment, false
+			end
+		elseif typeDepth > 0 or pendingType then
+			typeDepth = updateBracketDepth(code, 1, typeDepth)
+			pendingType = typeDepth == 0 and isTypeContinuation(code, nextCode)
+		elseif not inClass then
+			local pre, _, name, rest = code:match("^(%s*)declare%s+(class)%s+([A-Za-z_][A-Za-z0-9_]*)(.*)$")
+			if pre == nil then
+				pre, _, name, rest = code:match("^(%s*)declare%s+(extern%s+type)%s+([A-Za-z_][A-Za-z0-9_]*)(.*)$")
+			end
+			if pre ~= nil and name ~= nil and rest ~= nil then
+				anyDeclared = true
+				local tail = rest
+				if tail:match("^%s*<") ~= nil then
+					local openIdx = tail:find("<", 1, true) :: number
+					local after = util.scanBalanced(tail, openIdx + 1, 1, "<", ">")
+					tail = tail:sub(after)
+				end
+				decls.classes[idx] = { name = name, extends = tail:match("^%s*extends%s+([A-Za-z_][A-Za-z0-9_%.]*)") }
+				local oneLine = rest:match("%send%s*;?%s*$") ~= nil or rest:match("^end%s*;?%s*$") ~= nil
+				inClass = not oneLine
+				outLines[idx] = pre .. (if oneLine then "do end" else "do") .. comment
+				continue
+			end
+			local aPre, fnName, fnAfter = code:match("^(.-)declare%s+function%s+([A-Za-z_][A-Za-z0-9_]*)(.*)$")
+			if aPre ~= nil and fnName ~= nil and fnAfter ~= nil then
+				anyDeclared, decls.functions[idx] = true, { name = fnName }
+				finishFn(idx, aPre .. "local   function " .. safeIdent(fnName) .. fnAfter, fnAfter, comment)
+				continue
+			end
+			local gPre, gName, gRest = code:match("^(%s*)declare%s+([A-Za-z_][A-Za-z0-9_]*)(%s*:.*)$")
+			if gPre ~= nil and gName ~= nil and gRest ~= nil then
+				anyDeclared, decls.globals[idx] = true, { name = gName }
+				local clean = (gRest:gsub(";%s*$", ""))
+				local rew = gPre .. "local   " .. safeIdent(gName) .. clean .. comment
+				outLines[idx], sliceLines[idx] = rew, rew
+				typeDepth = updateBracketDepth(clean, 1, 0)
+				pendingType = typeDepth == 0 and isTypeContinuation(clean, nextCode)
+			end
+		elseif code:match("^%s*end%s*;?%s*$") ~= nil then
+			inClass, outLines[idx] = false, (code:gsub(";%s*$", "")) .. comment
+		else
+			local fPre, fnName, fnAfter = code:match("^(.-function%s+)([A-Za-z_][A-Za-z0-9_]*)(.*)$")
+			if fPre ~= nil and fnName ~= nil and fnAfter ~= nil then
+				decls.classMethods[idx] = { name = fnName }
+				finishFn(idx, fPre .. safeIdent(fnName) .. fnAfter, fnAfter, comment)
+				continue
+			end
+			local _, endMod = code:find("^%s*read%s+")
+			local isRead = endMod ~= nil
+			if endMod == nil then
+				_, endMod = code:find("^%s*write%s+")
+				if endMod == nil then
+					_, endMod = code:find("^%s*")
+				end
+			end
+			local restPos = (endMod or 0) + 1
+			if code:sub(restPos, restPos) == "[" then
+				local body = (code:sub(restPos):gsub(";%s*$", ""))
+				decls.classIndexers[idx], sliceLines[idx] = { readonly = isRead }, "type _={" .. body .. comment
+				local d = updateBracketDepth(body, 1, 0)
+				if d == 0 and not isTypeContinuation(body, nextCode) then
+					outLines[idx] = "type _={" .. body .. "}" .. comment
+				else
+					outLines[idx], typeDepth, pendingIndexer = "type _={" .. body .. comment, d, true
+				end
+			else
+				local propName, colonPos, propRest = code:match("^([A-Za-z_][A-Za-z0-9_]*)%s*:()(.*)$", restPos)
+				if propName ~= nil and colonPos ~= nil and propRest ~= nil then
+					decls.classProps[idx] = { name = propName, readonly = isRead }
+					local col, clean = (colonPos :: number) - 1, (propRest:gsub(";%s*$", ""))
+					local rew = "type _=" .. (if col >= 7 then string.rep(" ", col - 7) else "") .. clean .. comment
+					outLines[idx], sliceLines[idx] = rew, rew
+					typeDepth = updateBracketDepth(clean, 1, 0)
+					pendingType = typeDepth == 0 and isTypeContinuation(clean, nextCode)
+				else
+					typeDepth = updateBracketDepth(code, 1, typeDepth)
+					pendingType = typeDepth == 0 and isTypeContinuation(code, nextCode)
+				end
+			end
+		end
+	end
+	return table.concat(outLines, "\n"), sliceLines, decls, anyDeclared
 end
 
---- Parses `source` and returns `(Parsed, nil)` or `(nil, errorMessage, line?)`.
 function parse.parse(source: string): (Parsed?, string?, number?)
 	local ok, result = pcall(parser.parse, source)
 	local lines = util.splitLines(source)
 	local decls: DeclMeta? = nil
-	if not ok and source:find("declare") ~= nil then
+	if not ok and source:find("declare", 1, true) ~= nil then
 		local normalized, sliceLines, meta, anyDeclared = normalizeDeclarations(lines)
 		if anyDeclared then
 			local okNorm, normResult = pcall(parser.parse, normalized)
 			result = normResult
 			if okNorm then
-				ok = true
-				lines = sliceLines
-				decls = meta
+				ok, lines, decls = true, sliceLines, meta
 			end
 		end
 	end
@@ -684,19 +595,9 @@ function parse.parse(source: string): (Parsed?, string?, number?)
 		local errMsg, errLine = describeParseError(tostring(result))
 		return nil, errMsg, errLine
 	end
-	return {
-		cst = result,
-		lines = lines,
-		comments = collectComments(result),
-		decls = decls,
-	}, nil, nil
+	return { cst = result, lines = lines, comments = scanComments(source), decls = decls }, nil, nil
 end
 
---- Returns the line a statement effectively starts on. Leading attributes
---- (`@native`, `@[...]`) count as part of the statement, so doc-comment
---- adjacency is measured against the first attribute line rather than the
---- `function` keyword line. Lute stores a bracketed attribute list's opening
---- `@[` in the first attribute token's `leadingTrivia`.
 function parse.effectiveStartLine(stat: any): number
 	local line = stat.location.beginLine
 	local attrs = if stat ~= nil and type(stat.func) == "table" then stat.func.attributes else nil
@@ -705,21 +606,149 @@ function parse.effectiveStartLine(stat: any): number
 		if first.location and first.location.beginLine < line then
 			line = first.location.beginLine
 		end
-		local trivia: { any } = if first.token ~= nil and type(first.token.leadingTrivia) == "table"
-			then first.token.leadingTrivia
-			else {}
-		for _, tr in trivia do
+		for _, tr in
+			(if first.token ~= nil and type(first.token.leadingTrivia) == "table" then first.token.leadingTrivia else {})
+		do
 			if tr.text ~= nil and tr.text:sub(1, 2) == "@[" and tr.location.beginLine < line then
-				line = tr.location.beginLine
-				break
+				return tr.location.beginLine
 			end
 		end
 	end
 	return line
 end
 
---- Extracts a Luau deprecation attribute (`@[deprecated { use = "...", reason = "..." }]`)
---- from `fnNode.attributes`, returning `{ note = string? }` when present.
+local UNESCAPE: { [string]: string } =
+	{ a = "\a", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", v = "\v", ["\\"] = "\\", ['"'] = '"', ["'"] = "'" }
+
+local function parseLuauString(raw: string, i: number): (string?, number)
+	local n, c = #raw, raw:sub(i, i)
+	if c == '"' or c == "'" then
+		local out: { string } = {}
+		local j = i + 1
+		while j <= n do
+			local ch = raw:sub(j, j)
+			if ch == c then
+				return table.concat(out), j + 1
+			elseif ch == "\\" and j < n then
+				local nxt = raw:sub(j + 1, j + 1)
+				if UNESCAPE[nxt] ~= nil or nxt == "\n" then
+					table.insert(out, UNESCAPE[nxt] or "\n")
+					j += 2
+				elseif nxt == "x" and tonumber(raw:sub(j + 2, j + 3), 16) ~= nil then
+					table.insert(out, string.char(tonumber(raw:sub(j + 2, j + 3), 16) :: number))
+					j += 4
+				elseif nxt == "u" and raw:sub(j + 2, j + 2) == "{" then
+					local closeB = raw:find("}", j + 3, true)
+					local cp = if closeB ~= nil then tonumber(raw:sub(j + 3, closeB - 1), 16) else nil
+					if cp ~= nil and closeB ~= nil then
+						local ok, u = pcall(utf8.char, cp)
+						if ok then
+							table.insert(out, u)
+						end
+						j = closeB + 1
+					else
+						j += 2
+					end
+				elseif nxt:match("%d") then
+					local digits = raw:match("^%d%d?%d?", j + 1) :: string
+					local byte = tonumber(digits)
+					if byte ~= nil and byte <= 255 then
+						table.insert(out, string.char(byte))
+					end
+					j += 1 + #digits
+				else
+					table.insert(out, nxt)
+					j += 2
+				end
+			else
+				table.insert(out, ch)
+				j += 1
+			end
+		end
+		return nil, n + 1
+	elseif c == "[" then
+		local eq = raw:match("^%[(=*)%[", i)
+		if eq ~= nil then
+			local bodyStart, closePat = i + 2 + #eq, "]" .. eq .. "]"
+			local closeAt = raw:find(closePat, bodyStart, true)
+			if closeAt ~= nil then
+				local body = raw:sub(bodyStart, closeAt - 1):gsub("^\r?\n", "")
+				return body, closeAt + #closePat
+			end
+		end
+	end
+	return nil, i
+end
+
+--- Parses top-level `key = <string>` pairs inside `@[deprecated { ... }]` (INV-17).
+local function parseDeprecatedTable(raw: string): (string?, string?)
+	local brace = raw:find("{", 1, true)
+	if brace == nil then
+		return nil, nil
+	end
+	local n, i, fields = #raw, brace + 1, {} :: { [string]: string }
+	local function skip()
+		while i <= n do
+			local wsEnd = select(2, raw:find("^%s+", i))
+			if wsEnd ~= nil then
+				i = wsEnd + 1
+			elseif raw:sub(i, i + 1) == "--" then
+				i = util.commentEnd(raw, i)
+			else
+				break
+			end
+		end
+	end
+	while i <= n do
+		skip()
+		if i > n or raw:sub(i, i) == "}" then
+			break
+		end
+		local kStart, kEnd = raw:find("^[%a_][%w_]*", i)
+		if kStart == nil or kEnd == nil then
+			break
+		end
+		local key = raw:sub(kStart, kEnd)
+		i = kEnd + 1
+		skip()
+		if raw:sub(i, i) ~= "=" then
+			break
+		end
+		i += 1
+		skip()
+		local val, nextI = parseLuauString(raw, i)
+		if val ~= nil then
+			fields[key], i = val, nextI
+		else
+			local depth = 0
+			while i <= n do
+				local ch = raw:sub(i, i)
+				if ch == '"' or ch == "'" then
+					i = util.closingQuote(raw, i) + 1
+				elseif ch == "-" and raw:sub(i + 1, i + 1) == "-" then
+					i = util.commentEnd(raw, i)
+				elseif ch == "{" or ch == "(" or ch == "[" then
+					depth, i = depth + 1, i + 1
+				elseif ch == "}" or ch == ")" or ch == "]" then
+					if depth == 0 then
+						break
+					end
+					depth, i = depth - 1, i + 1
+				elseif (ch == "," or ch == ";") and depth == 0 then
+					break
+				else
+					i += 1
+				end
+			end
+		end
+		skip()
+		if raw:sub(i, i) == "," or raw:sub(i, i) == ";" then
+			i += 1
+		end
+	end
+	return fields.reason, fields.use
+end
+
 function parse.extractDeprecationAttr(parsed: Parsed?, fnNode: any): { note: string? }?
 	local attrs = if fnNode ~= nil then fnNode.attributes else nil
 	if type(attrs) ~= "table" then
@@ -732,12 +761,7 @@ function parse.extractDeprecationAttr(parsed: Parsed?, fnNode: any): { note: str
 		end
 		local note: string? = nil
 		if parsed ~= nil and attr.location ~= nil then
-			-- Lute's attribute span (`[beginColumn, endColumn)`) covers the entire
-			-- `deprecated { ... }` entry and stops before sibling attributes, the
-			-- `function` keyword, parameters, and trailing same-line comments.
-			local raw = parse.sliceSpan(parsed, attr.location)
-			local reason = raw:match('reason%s*=%s*"([^"]+)"') or raw:match("reason%s*=%s*'([^']+)'")
-			local use = raw:match('use%s*=%s*"([^"]+)"') or raw:match("use%s*=%s*'([^']+)'")
+			local reason, use = parseDeprecatedTable(parse.sliceSpan(parsed, attr.location))
 			if reason ~= nil and use ~= nil then
 				note = string.format("%s (use `%s` instead)", reason, use)
 			elseif reason ~= nil then
@@ -751,27 +775,18 @@ function parse.extractDeprecationAttr(parsed: Parsed?, fnNode: any): { note: str
 	return nil
 end
 
---- Returns the CST local binding for the second argument of `setmetatable(x, Class)`
---- when it is a local variable reference.
 local function setmetatableClassLocal(callNode: any): any?
 	callNode = parse.unwrapExpr(callNode, true)
-	if callNode == nil or callNode.tag ~= "call" then
-		return nil
-	end
-	local func = parse.unwrapExpr(callNode.func, true)
+	local func = if callNode ~= nil and callNode.tag == "call" then parse.unwrapExpr(callNode.func, true) else nil
 	if func == nil or func.tag ~= "global" or func.name.text ~= "setmetatable" then
 		return nil
 	end
-	local args = callNode.arguments
-	local second: any = if args ~= nil and args[2] ~= nil then parse.unwrapExpr(args[2].node, true) else nil
-	if second == nil or second.tag ~= "local" then
-		return nil
-	end
-	return second["local"]
+	local second: any = if callNode.arguments ~= nil and callNode.arguments[2] ~= nil
+		then parse.unwrapExpr(callNode.arguments[2].node, true)
+		else nil
+	return if second ~= nil and second.tag == "local" then second["local"] else nil
 end
 
---- Returns the class local referenced by a metatable type alias in either
---- `typeof(setmetatable(_, Class))` or `setmetatable<_, typeof(Class)>`.
 function parse.setmetatableTypeClassLocal(typeNode: any): any?
 	typeNode = parse.unwrapType(typeNode)
 	if typeNode == nil then
@@ -780,33 +795,24 @@ function parse.setmetatableTypeClassLocal(typeNode: any): any?
 	if typeNode.tag == "typeof" then
 		return setmetatableClassLocal(typeNode.expression)
 	end
-	if typeNode.tag ~= "reference" or typeNode.prefix ~= nil or typeNode.name == nil then
+	if
+		typeNode.tag ~= "reference"
+		or typeNode.prefix ~= nil
+		or typeNode.name == nil
+		or typeNode.name.text ~= "setmetatable"
+		or typeNode.parameters == nil
+	then
 		return nil
 	end
-	if typeNode.name.text ~= "setmetatable" or typeNode.parameters == nil then
-		return nil
-	end
-	local second = typeNode.parameters[2]
-	local arg: any = if second ~= nil then parse.unwrapType(second.node) else nil
+	local arg: any = if typeNode.parameters[2] ~= nil then parse.unwrapType(typeNode.parameters[2].node) else nil
 	local expr: any = if arg ~= nil and arg.tag == "typeof" then parse.unwrapExpr(arg.expression, true) else nil
-	if expr == nil or expr.tag ~= "local" then
-		return nil
-	end
-	return expr["local"]
+	return if expr ~= nil and expr.tag == "local" then expr["local"] else nil
 end
 
---- Returns the CST local binding constructed by a same-module constructor returning
---- `setmetatable(_, Class)` directly or via `local self = setmetatable(_, Class); ...; return self`.
 function parse.constructedClassLocal(fnNode: any): any?
-	if fnNode == nil or fnNode.body == nil or fnNode.body.statements == nil then
-		return nil
-	end
-	local stats = fnNode.body.statements
-	local last = stats[#stats]
-	if last == nil or last.tag ~= "return" or last.expressions == nil then
-		return nil
-	end
-	local first = last.expressions[1]
+	local stats = fnNode and fnNode.body and fnNode.body.statements
+	local last = if stats ~= nil then stats[#stats] else nil
+	local first = if last ~= nil and last.tag == "return" and last.expressions ~= nil then last.expressions[1] else nil
 	if first == nil or first.node == nil then
 		return nil
 	end
@@ -817,8 +823,7 @@ function parse.constructedClassLocal(fnNode: any): any?
 			if stat.tag == "local" and stat.values ~= nil then
 				for i, varPair in stat.variables do
 					if varPair.node == retExpr["local"] and stat.values[i] ~= nil then
-						classLocal = setmetatableClassLocal(stat.values[i].node)
-						break
+						return setmetatableClassLocal(stat.values[i].node)
 					end
 				end
 			end

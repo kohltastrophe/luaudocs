@@ -329,4 +329,100 @@ return function()
 		nil,
 		{ "server" },
 	}, "project tables with LocalPlayer, CreateToolbar, or required FireAllClients do not trigger false engine realms")
+
+	-- INV-01 (P0): cyclic cross-module import chain terminates without stack overflow
+	local cycA = eval('local B = require("./b")\nlocal A = {}\nA.fn = B.fn\nfunction A.run() A.fn() end\nreturn A')
+	local cycB = eval('local A = require("./a")\nlocal B = {}\nB.fn = A.fn\nreturn B')
+	local aReqs, bReqs = {}, {}
+	for _, r in cycA.requireLocals do
+		aReqs[r] = "b.luau"
+	end
+	for _, r in cycB.requireLocals do
+		bReqs[r] = "a.luau"
+	end
+	local modA: any = { id = "a.luau", surface = cycA, requireTargets = aReqs }
+	local modB: any = { id = "b.luau", surface = cycB, requireTargets = bReqs }
+	local cycWorld: any = { byId = { ["a.luau"] = modA, ["b.luau"] = modB } }
+	local runFn = (surface.fieldOf(cycA.result, "run") :: any).value.fnNode
+	t.eq(
+		{ detect.yields(cycWorld, modA, runFn, cycA.result), detect.realm(cycWorld, modA, runFn, cycA.result) },
+		{ false, nil },
+		"INV-01: mutual cross-module import cycle terminates cleanly without stack overflow"
+	)
+
+	-- INV-11: shadowed local wait() / task does not trigger false @yields
+	local shadowYield = eval(table.concat({
+		"local function wait() return 1 end",
+		"local task = { wait = function() end }",
+		"local M = {}",
+		"function M.localWait() wait() end",
+		"function M.localTask() task.wait() end",
+		"function M.realYield() coroutine.yield() end",
+		"return M",
+	}, "\n"))
+	local syMod: any = { id = "sy.luau", surface = shadowYield, requireTargets = {} }
+	t.eq({
+		detect.yields(
+			nil,
+			syMod,
+			(surface.fieldOf(shadowYield.result, "localWait") :: any).value.fnNode,
+			shadowYield.result
+		),
+		detect.yields(
+			nil,
+			syMod,
+			(surface.fieldOf(shadowYield.result, "localTask") :: any).value.fnNode,
+			shadowYield.result
+		),
+		detect.yields(
+			nil,
+			syMod,
+			(surface.fieldOf(shadowYield.result, "realYield") :: any).value.fnNode,
+			shadowYield.result
+		),
+	}, { false, false, true }, "INV-11: shadowed local wait/task does not falsely detect @yields")
+
+	-- Decision 3: early realm-guard returns & cached realm booleans
+	local guardSurf = eval(table.concat({
+		'local RunService = game:GetService("RunService")',
+		"local IS_CLIENT = RunService:IsClient()",
+		"local IS_SERVER = RunService:IsServer()",
+		"local M = {}",
+		"function M.clientOnlyEarly()",
+		"\tif RunService:IsServer() then return false end",
+		"\treturn true",
+		"end",
+		"function M.serverOnlyCached()",
+		"\tif not IS_SERVER then error('server only') end",
+		"end",
+		"function M.clientOnlyCached()",
+		"\tif not IS_CLIENT then return end",
+		"end",
+		"return M",
+	}, "\n"))
+	local gMod: any = { id = "guard.luau", surface = guardSurf, requireTargets = {} }
+	t.eq(
+		{
+			detect.realm(
+				nil,
+				gMod,
+				(surface.fieldOf(guardSurf.result, "clientOnlyEarly") :: any).value.fnNode,
+				guardSurf.result
+			),
+			detect.realm(
+				nil,
+				gMod,
+				(surface.fieldOf(guardSurf.result, "serverOnlyCached") :: any).value.fnNode,
+				guardSurf.result
+			),
+			detect.realm(
+				nil,
+				gMod,
+				(surface.fieldOf(guardSurf.result, "clientOnlyCached") :: any).value.fnNode,
+				guardSurf.result
+			),
+		},
+		{ { "client" }, { "server" }, { "client" } },
+		"Decision 3: early realm-guard returns and cached RunService realm booleans"
+	)
 end

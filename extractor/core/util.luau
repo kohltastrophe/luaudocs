@@ -1,23 +1,15 @@
 --!strict
+--- Shared helpers: diagnostics, paths, globs, SHA-256, and string/scanner primitives.
 
---- Shared helpers for the extractor, including the diagnostic collector,
---- cross-platform path helpers (`relPath` normalizes separators to `/`), and
---- string/line utilities.
-
+local crypto = require("@lute/crypto")
 local fs = require("@std/fs")
 local pathlib = require("@std/path")
+local sys = require("@std/system")
 
 local util = {}
 
 export type Severity = "error" | "warning" | "info"
-export type Diagnostic = {
-	severity: Severity,
-	code: string,
-	message: string,
-	file: string?,
-	line: number?,
-}
-
+export type Diagnostic = { severity: Severity, code: string, message: string, file: string?, line: number? }
 export type Collector = {
 	list: { Diagnostic },
 	add: (self: Collector, severity: Severity, code: string, message: string, file: string?, line: number?) -> (),
@@ -26,136 +18,153 @@ export type Collector = {
 	info: (self: Collector, code: string, message: string, file: string?, line: number?) -> (),
 }
 
---- Creates a diagnostic collector that records diagnostics for the doc-model JSON.
 function util.diagnostics(): Collector
 	local list: { Diagnostic } = {}
+	local function add(self: Collector, sev: Severity, code: string, msg: string, file: string?, line: number?)
+		table.insert(self.list, { severity = sev, code = code, message = msg, file = file, line = line })
+	end
 	return {
 		list = list,
-		add = function(
-			self: Collector,
-			severity: Severity,
-			code: string,
-			message: string,
-			file: string?,
-			line: number?
-		)
-			table.insert(self.list, {
-				severity = severity,
-				code = code,
-				message = message,
-				file = file,
-				line = line,
-			})
+		add = add,
+		error = function(s, c, m, f, l)
+			add(s, "error", c, m, f, l)
 		end,
-		error = function(self: Collector, code: string, message: string, file: string?, line: number?)
-			self:add("error", code, message, file, line)
+		warn = function(s, c, m, f, l)
+			add(s, "warning", c, m, f, l)
 		end,
-		warn = function(self: Collector, code: string, message: string, file: string?, line: number?)
-			self:add("warning", code, message, file, line)
-		end,
-		info = function(self: Collector, code: string, message: string, file: string?, line: number?)
-			self:add("info", code, message, file, line)
+		info = function(s, c, m, f, l)
+			add(s, "info", c, m, f, l)
 		end,
 	}
 end
 
--- `@std/path` returns path objects (tables with `__tostring`); these wrappers
--- return plain strings.
-
 function util.joinPath(...: string): string
 	return tostring(pathlib.join(...))
 end
-
 function util.normPath(p: string): string
 	return tostring(pathlib.normalize(p))
 end
-
---- Returns a `/`-separated relative path for module IDs and source-link URLs.
 function util.relPath(from: string, to: string): string
 	return (tostring(pathlib.relative(from, to)):gsub("\\", "/"))
 end
-
 function util.resolvePath(p: string): string
 	return tostring(pathlib.resolve(p))
 end
-
 function util.dirname(p: string): string
 	return tostring(pathlib.dirname(p))
 end
+function util.basename(p: string): string
+	return tostring(pathlib.basename(p))
+end
+function util.isAbsolute(p: string): boolean
+	return pathlib.isAbsolute(p)
+end
 
---- Returns the parent directory of `p`, or `nil` when `p` is already a filesystem root.
 function util.parentDir(p: string): string?
 	local norm = util.normPath(p)
 	local parent = util.dirname(norm)
 	return if parent ~= norm then parent else nil
 end
 
-function util.basename(p: string): string
-	return tostring(pathlib.basename(p))
+local CASE_INSENSITIVE_FS = sys.win32 or sys.macos
+function util.canonicalKey(p: string): string
+	local norm = util.normPath(p)
+	return if CASE_INSENSITIVE_FS then norm:lower() else norm
 end
 
-function util.isAbsolute(p: string): boolean
-	return pathlib.isAbsolute(p)
-end
-
---- True when `abs` lies outside `root` (including cross-drive paths on Windows,
---- which relativize to an absolute path rather than a `../` prefix).
 function util.isOutsideRoot(root: string, abs: string): boolean
 	local rel = util.relPath(root, abs)
 	return rel == ".." or rel:sub(1, 3) == "../" or util.isAbsolute(rel)
 end
 
---- Matches `init.luau`, `init.d.luau`, and `init.lua` only, so `init.client.luau` remains a plain module.
 function util.isInitFile(fileAbs: string): boolean
 	local base = util.basename(fileAbs)
 	return base:match("^init%.d%.luau$") ~= nil or base:match("^init%.luau?$") ~= nil
 end
 
---- Strips a single `.d.luau`/`.luau`/`.lua` extension (`data.lua.luau` stems to `data.lua`).
 function util.stem(p: string): string
 	local base = util.basename(p)
-	local stripped = if base:match("%.d%.luau$") ~= nil then base:gsub("%.d%.luau$", "") else base:gsub("%.luau?$", "")
-	return stripped
+	return (if base:match("%.d%.luau$") ~= nil then base:gsub("%.d%.luau$", "") else base:gsub("%.luau?$", ""))
 end
 
---- Returns the filesystem entry kind for `p`, or `nil` when `p` does not exist.
 function util.pathType(p: string): string?
 	local ok, kind = pcall(fs.type, p)
 	return if ok then kind :: string else nil
 end
-
 function util.isDir(p: string): boolean
 	return util.pathType(p) == "dir"
 end
-
 function util.isFile(p: string): boolean
 	return util.pathType(p) == "file"
 end
 
---- Reads `p` as a string, returning `nil` if the file is missing or unreadable.
 function util.readFileSafe(p: string): string?
 	local ok, text = pcall(fs.readFileToString, p)
 	return if ok then text :: string else nil
 end
 
---- Returns the arguments after `--` in `process.args` (Lute places its own runner arguments before `--`).
+local function ensureDir(dir: string)
+	local norm = util.normPath(dir)
+	if norm == "" or util.isDir(norm) then
+		return
+	end
+	local parent = util.parentDir(norm)
+	if parent ~= nil then
+		ensureDir(parent)
+	end
+	local okDir = pcall(fs.createDirectory, norm)
+	if not okDir and not util.isDir(norm) then
+		return
+	end
+end
+
+local writeSeq = 0
+function util.writeFile(path: string, content: string, atomic: boolean?)
+	local dir = util.dirname(path)
+	if dir ~= "" and dir ~= "." then
+		ensureDir(dir)
+	end
+	if atomic then
+		writeSeq += 1
+		local tmp = string.format("%s.tmp.%d.%d", path, math.floor(os.clock() * 1e6), writeSeq)
+		local okW = pcall(fs.writeStringToFile, tmp, content)
+		if okW then
+			local okL = pcall(fs.link, tmp, path)
+			local okRm = pcall(fs.remove, tmp)
+			if not okRm and util.isFile(tmp) then
+				-- Temp cleanup failed; proceed if destination was committed.
+			end
+			if okL or util.isFile(path) then
+				return
+			end
+		end
+	end
+	fs.writeStringToFile(path, content)
+end
+
+function util.sha256Hex(text: string): string
+	local buf = crypto.digest(crypto.hash.sha256, text)
+	local hex = table.create(32)
+	for i = 0, 31 do
+		hex[i + 1] = string.format("%02x", buffer.readu8(buf, i))
+	end
+	return table.concat(hex)
+end
+
 function util.argsAfterSeparator(processArgs: { string }): { string }
 	local sep = table.find(processArgs, "--")
 	return if sep ~= nil then table.move(processArgs, sep + 1, #processArgs, 1, {} :: { string }) else {}
 end
 
 function util.trim(s: string): string
-	local trimmed = s:gsub("^%s+", ""):gsub("%s+$", "")
-	return trimmed
+	return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
---- Splits on `\n` and `\r\n`, always returning at least one line.
 function util.splitLines(text: string): { string }
 	local lines = string.split(text, "\n")
-	for index, line in lines do
-		lines[index] = (line:gsub("\r$", ""))
+	for i, l in lines do
+		lines[i] = (l:gsub("\r$", ""))
 	end
-	-- `string.split` produces a trailing empty element when `text` ends with `\n`.
 	if #lines > 1 and lines[#lines] == "" and text:sub(-1) == "\n" then
 		table.remove(lines)
 	end
@@ -173,9 +182,6 @@ function util.trimEmptyLines(lines: { string }): { string }
 	return if first <= last then table.move(lines, first, last, 1, {} :: { string }) else {}
 end
 
---- Returns the longest whitespace prefix shared by all non-blank lines. Compares
---- exact characters rather than character counts so mixed tabs and spaces are
---- never stripped past their shared prefix.
 function util.commonIndent(lines: { string }): string?
 	local prefix: string? = nil
 	for _, line in lines do
@@ -186,8 +192,7 @@ function util.commonIndent(lines: { string }): string?
 		if prefix == nil then
 			prefix = indent
 		else
-			local limit = math.min(#prefix, #indent)
-			local shared = 0
+			local shared, limit = 0, math.min(#prefix, #indent)
 			while shared < limit and prefix:sub(shared + 1, shared + 1) == indent:sub(shared + 1, shared + 1) do
 				shared += 1
 			end
@@ -207,11 +212,7 @@ function util.dedent(lines: { string }): { string }
 	end
 	local out: { string } = {}
 	for _, line in lines do
-		if util.trim(line) == "" then
-			table.insert(out, "")
-		else
-			table.insert(out, line:sub(#prefix + 1))
-		end
+		table.insert(out, if util.trim(line) == "" then "" else line:sub(#prefix + 1))
 	end
 	return out
 end
@@ -220,12 +221,26 @@ function util.joinDesc(lines: { string }): string
 	return table.concat(util.trimEmptyLines(lines), "\n")
 end
 
---- Returns the index of the closing quote for the string literal opening at `i`,
---- clamped to `#text` when unclosed.
+local ESCAPES: { [string]: string } = {
+	['"'] = '\\"',
+	["\\"] = "\\\\",
+	["\b"] = "\\b",
+	["\f"] = "\\f",
+	["\n"] = "\\n",
+	["\r"] = "\\r",
+	["\t"] = "\\t",
+}
+
+function util.escapeString(s: string): string
+	return (
+		s:gsub('[%z\1-\31\\"]', function(c: string)
+			return ESCAPES[c] or string.format("\\u%04x", string.byte(c) :: number)
+		end)
+	)
+end
+
 function util.closingQuote(text: string, i: number): number
-	local quote = text:sub(i, i)
-	local n = #text
-	local j = i + 1
+	local quote, n, j = text:sub(i, i), #text, i + 1
 	while j <= n do
 		local cj = text:sub(j, j)
 		if cj == "\\" then
@@ -239,16 +254,125 @@ function util.closingQuote(text: string, i: number): number
 	return math.min(j, n)
 end
 
---- Index of the first character after a `--` or `--[=[...]=]` comment opening
---- at `i` (the terminating `\n` of a line comment, or `#text + 1` at EOF).
 function util.commentEnd(text: string, i: number): number
-	local n = #text
 	local eq = text:match("^%[(=*)%[", i + 2)
 	if eq ~= nil then
 		local closeAt = text:find("]" .. eq .. "]", i + 4 + #eq, true)
-		return if closeAt ~= nil then closeAt + #eq + 2 else n + 1
+		return if closeAt ~= nil then closeAt + #eq + 2 else #text + 1
 	end
-	return text:find("\n", i, true) or (n + 1)
+	return text:find("\n", i, true) or (#text + 1)
+end
+
+function util.scanBalanced(
+	text: string,
+	startIdx: number,
+	depth: number,
+	openCh: string,
+	closeCh: string
+): (number, number)
+	local n, i = #text, startIdx
+	while i <= n and depth > 0 do
+		local ch = text:sub(i, i)
+		if ch == '"' or ch == "'" or ch == "`" then
+			i = util.closingQuote(text, i) + 1
+		elseif ch == openCh then
+			depth += 1
+			i += 1
+		elseif ch == closeCh and (closeCh ~= ">" or text:sub(i - 1, i - 1) ~= "-") then
+			depth -= 1
+			i += 1
+		else
+			i += 1
+		end
+	end
+	return i, depth
+end
+
+function util.hasBalancedTypeArgs(rest: string): boolean
+	if rest:sub(1, 1) ~= "<" then
+		return false
+	end
+	local after, depth = util.scanBalanced(rest, 2, 1, "<", ">")
+	return depth == 0 and after == #rest + 1
+end
+
+local function expandBraces(pattern: string): { string }
+	local open = pattern:find("{", 1, true)
+	if open == nil then
+		return { pattern }
+	end
+	local depth, close: number?, parts: { string }, segStart = 0, nil, {}, open + 1
+	for i = open, #pattern do
+		local c = pattern:sub(i, i)
+		if c == "{" then
+			depth += 1
+		elseif c == "}" then
+			depth -= 1
+			if depth == 0 then
+				table.insert(parts, pattern:sub(segStart, i - 1))
+				close = i
+				break
+			end
+		elseif c == "," and depth == 1 then
+			table.insert(parts, pattern:sub(segStart, i - 1))
+			segStart = i + 1
+		end
+	end
+	if close == nil then
+		return { pattern }
+	end
+	local head, tail, out: { string } = pattern:sub(1, open - 1), pattern:sub(close + 1), {}
+	for _, part in parts do
+		for _, exp in expandBraces(head .. part .. tail) do
+			table.insert(out, exp)
+		end
+	end
+	return out
+end
+
+local function matchSingleGlob(pat: string, path: string): boolean
+	local pSegs = string.split((pat:gsub("\\", "/"):gsub("^%./", "")), "/")
+	local sSegs = string.split((path:gsub("\\", "/"):gsub("^%./", "")), "/")
+	local pn, sn, memo: { [number]: boolean } = #pSegs, #sSegs, {}
+	local function go(pi: number, si: number): boolean
+		if pi > pn then
+			return si > sn
+		end
+		local key = pi * (sn + 2) + si
+		if memo[key] ~= nil then
+			return memo[key]
+		end
+		local ok = false
+		if pSegs[pi] == "**" then
+			ok = go(pi + 1, si) or (si <= sn and go(pi, si + 1))
+		elseif si <= sn then
+			local rx = "^"
+				.. (pSegs[pi]:gsub("([%^%$%(%)%%%.%[%]%+%-])", "%%%1"):gsub("%*", ".*"):gsub("%?", "."))
+				.. "$"
+			ok = sSegs[si]:match(rx) ~= nil and go(pi + 1, si + 1)
+		end
+		memo[key] = ok
+		return ok
+	end
+	return go(1, 1)
+end
+
+function util.matchGlob(pattern: string, path: string): boolean
+	for _, exp in expandBraces(pattern) do
+		if matchSingleGlob(exp, path) then
+			return true
+		end
+	end
+	return false
+end
+
+function util.matchAnyGlob(patterns: { string }, path: string): boolean
+	for _, pat in patterns do
+		if util.matchGlob(pat, path) then
+			return true
+		end
+	end
+	return false
 end
 
 return util

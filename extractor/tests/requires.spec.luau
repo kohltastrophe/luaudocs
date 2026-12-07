@@ -378,6 +378,52 @@ return function()
 			false,
 			false,
 		}, "out-of-root alias fails in graph.build and @ignore @class modules are not promoted to surfaced")
+
+		-- INV-20: case-colliding .luaurc aliases resolve deterministically (sorted raw key order)
+		local caseRoot = util.joinPath(tmpBase, "case-alias")
+		fs.createDirectory(caseRoot)
+		fs.writeStringToFile(
+			util.joinPath(caseRoot, ".luaurc"),
+			'{ "aliases": { "pkg": "./lower", "Pkg": "./upper" } }'
+		)
+		fs.createDirectory(util.joinPath(caseRoot, "lower"))
+		fs.createDirectory(util.joinPath(caseRoot, "upper"))
+		fs.writeStringToFile(util.joinPath(caseRoot, "lower", "init.luau"), "return {}")
+		fs.writeStringToFile(util.joinPath(caseRoot, "upper", "init.luau"), "return {}")
+		local caseProj1 = requiresMod.load(caseRoot)
+		local caseProj2 = requiresMod.load(caseRoot)
+		t.eq({ caseProj1 ~= nil and caseProj1.aliases.pkg, caseProj2 ~= nil and caseProj2.aliases.pkg }, {
+			caseProj1 ~= nil and caseProj1.aliases.pkg,
+			caseProj1 ~= nil and caseProj1.aliases.pkg,
+		}, "INV-20: case-colliding .luaurc aliases produce deterministic target")
+
+		-- Graph --exclude pushdown + lazy ensureLoaded
+		local globRoot = util.joinPath(tmpBase, "glob-pushdown")
+		fs.createDirectory(globRoot)
+		fs.createDirectory(util.joinPath(globRoot, "internal"))
+		fs.writeStringToFile(
+			util.joinPath(globRoot, "main.luau"),
+			'local Hidden = require("./internal/secret")\nreturn { ok = Hidden.ok }'
+		)
+		fs.writeStringToFile(
+			util.joinPath(globRoot, "internal", "secret.luau"),
+			"export type Secret = number\nlocal S = {}\nfunction S.ok(): Secret return 1 end\nreturn S"
+		)
+		local globProj = requiresMod.load(globRoot)
+		local globDiag = util.diagnostics()
+		local globG = graphMod.build(
+			globProj :: any,
+			{ util.joinPath(globRoot, "main.luau") },
+			globDiag,
+			{ exclude = { "internal/**" } }
+		)
+		local eagerLoaded = globG.byId["internal/secret.luau"] ~= nil
+		local lazyMod = globG.ensureLoaded and globG.ensureLoaded("internal/secret.luau")
+		t.eq(
+			{ eagerLoaded, lazyMod ~= nil and lazyMod.excluded == true, lazyMod ~= nil and lazyMod.surfaced == false },
+			{ false, true, true },
+			"graph --exclude pushes down excluded modules until lazily demanded via ensureLoaded"
+		)
 	end)
 	rmTree(tmpBase)
 	assert(okTmp, tostring(tmpErr))

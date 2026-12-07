@@ -169,4 +169,33 @@ return function()
 		blockLineOf[3],
 		blockLineOf[4],
 	}, { "{", "\ta: Foo.Bar<Baz>,", "}", 2, 2 }, "segs.block merges multi-line qualified references before dedentation")
+
+	-- INV-07: nested function-type generics shadow outer type names; built-in Luau type functions skipped
+	local parsedNest, statNest = typeAlias("export type Cb = <T>(x: T, y: Outer) -> T")
+	local nestSegs = segs.inline(parsedNest, statNest.type, nil) :: { any }
+	local nestRefNames: { string } = {}
+	for _, s in nestSegs do
+		local m = segs.meta(s)
+		if m ~= nil then
+			table.insert(nestRefNames, m.name)
+		end
+	end
+	t.eq(nestRefNames, { "Outer" }, "INV-07: nested generic <T> does not emit unresolved ref")
+
+	local parsedBuiltin, statBuiltin = typeAlias(
+		"export type Builtins<T> = keyof<T> | index<T, 'k'> | rawget<T, 'k'> | union<Foo, Bar> | negation<Foo>"
+	)
+	local builtinSegs = segs.inline(parsedBuiltin, statBuiltin.type, { T = true }) :: { any }
+	local builtinRefNames: { string } = {}
+	for _, s in builtinSegs do
+		local m = segs.meta(s)
+		if m ~= nil then
+			table.insert(builtinRefNames, m.name)
+		end
+	end
+	t.eq(
+		builtinRefNames,
+		{ "Foo", "Bar", "Foo" },
+		"Decision 3: built-in Luau type functions (keyof/index/rawget/union/negation) are not emitted as refs"
+	)
 end

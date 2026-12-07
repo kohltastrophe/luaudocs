@@ -1,90 +1,178 @@
 --!strict
-
 --- luaudocs extractor CLI (runs on Lute).
----
---- Usage:
----   lute run extractor/main.luau -- --root <projectDir> --entry <fileOrDir> [--entry ...]
----     [--project-file <p>] [--alias <name>[=<docsUrl>] ...] [--report-undocumented] [--pretty]
----
---- `--alias` names a require alias supplied by the runtime (`lute`, `lune`)
---- rather than a `.luaurc` file. Requires through that alias are treated as
---- external rather than unresolved, and the optional URL points to where its
---- modules are documented.
----
---- Emits doc-model JSON to stdout (schema in `./model`). Diagnostics travel
---- inside the JSON, and all error gating lives in the TypeScript CLI
---- (`luaudocs build [--strict]`).
---- Exit codes: 0 ok, 2 usage/config error.
+--- Supports single-process extraction (`--cache-dir`, `--include`, `--exclude`,
+--- `--include-private`, `--out`, `--pretty`), parallel batch worker mode
+--- (`--worker-manifest` / `--emit-ir`), and IR finalization (`--finalize-ir`).
 
+local json = require("@std/json")
 local process = require("@std/process")
-local util = require("./core/util")
-local requiresMod = require("./core/requires")
-local graphMod = require("./core/graph")
-local modelMod = require("./model")
 local emitMod = require("./core/emit")
+local graphMod = require("./core/graph")
+local irMod = require("./core/ir")
+local requiresMod = require("./core/requires")
+local util = require("./core/util")
+local modelMod = require("./model")
 
--- Lute 1.0.0 exposes no stderr API, so fatal messages go to stdout and callers
--- key off exit code 2. fail() runs before any JSON is emitted, so error text
--- and the model never share the stream.
 local function fail(message: string): never
 	print("error: " .. message)
 	process.exit(2)
 	error("unreachable")
 end
 
-local args = util.argsAfterSeparator(process.args)
+local function loadJsonFile(path: string, label: string): any
+	local raw = util.readFileSafe(path)
+	if raw == nil then
+		fail("could not read " .. label .. ": " .. path)
+	end
+	local ok, decoded = pcall(json.deserialize, raw :: string)
+	if not ok or type(decoded) ~= "table" then
+		fail("invalid JSON in " .. label .. ": " .. path)
+	end
+	return decoded
+end
 
-local root: string? = nil
-local entries: { string } = {}
-local projectFile: string? = nil
+local function normalizeProjectFile(rootAbs: string, projectFile: string?): string?
+	return if projectFile ~= nil and not util.isAbsolute(projectFile)
+		then util.normPath(util.joinPath(rootAbs, projectFile))
+		else projectFile
+end
+
+local function copyAliases(src: any, dst: { [string]: string | boolean })
+	if type(src) == "table" then
+		for k, v in src do
+			if type(k) == "string" then
+				dst[k:lower()] = if type(v) == "string" then v else true
+			end
+		end
+	end
+end
+
+local function runWorkerManifest(manifestPath: string)
+	local m = loadJsonFile(manifestPath, "worker manifest")
+	if type(m.root) ~= "string" then
+		fail("worker manifest requires root")
+	end
+	local rootAbs, aliases = util.resolvePath(m.root), {} :: { [string]: string | boolean }
+	copyAliases(m.aliases, aliases)
+	local proj, projErr =
+		requiresMod.load(rootAbs, { projectFile = normalizeProjectFile(rootAbs, m.projectFile), aliases = aliases })
+	if proj == nil or projErr ~= nil then
+		fail(tostring(projErr))
+	end
+	local cacheDir: string? = if type(m.cacheDir) == "string" then util.resolvePath(m.cacheDir) else nil
+	for _, item in m.files or {} do
+		if type(item) == "table" and type(item.path) == "string" then
+			local absPath =
+				util.normPath(if util.isAbsolute(item.path) then item.path else util.joinPath(rootAbs, item.path))
+			local source = util.readFileSafe(absPath)
+			if source ~= nil then
+				local sourceHash = util.sha256Hex(source)
+				local id, name, instPath =
+					util.relPath(rootAbs, absPath),
+					requiresMod.instanceName(proj, absPath),
+					graphMod.instancePath(proj, absPath)
+				local fileIR = irMod.extract(id, name, instPath, source, sourceHash, modelMod.buildCachedModel)
+				local cachePath = if cacheDir ~= nil
+					then irMod.cachePath(cacheDir, id, name, instPath, sourceHash)
+					else nil
+				if type(item.irOut) == "string" then
+					irMod.save(item.irOut, fileIR)
+				end
+				if cachePath ~= nil and cachePath ~= item.irOut then
+					irMod.save(cachePath, fileIR)
+				end
+			end
+		end
+	end
+	process.exit(0)
+end
+
+local args = util.argsAfterSeparator(process.args)
+local root: string?, projectFile: string?, cacheDir: string?, outFile: string?, workerManifest: string?, finalizeManifest: string? =
+	nil, nil, nil, nil, nil, nil
+local entries: { string }, includes: { string }, excludes: { string } = {}, {}, {}
 local aliases: { [string]: string | boolean } = {}
-local reportUndocumented = false
-local pretty = false
+local includePrivate, reportUndocumented, pretty = false, false, false
 
 local i = 1
 while i <= #args do
 	local arg = args[i]
-	local function nextValue(): string
+	local function nextVal(): string
 		i += 1
-		local v = args[i]
-		if v == nil then
+		if args[i] == nil then
 			fail(arg .. " requires a value")
 		end
-		return v :: string
+		return args[i]
 	end
 	if arg == "--root" then
-		root = nextValue()
+		root = nextVal()
 	elseif arg == "--entry" then
-		table.insert(entries, nextValue())
-	elseif arg == "--project-file" then
-		projectFile = nextValue()
+		table.insert(entries, nextVal())
+	elseif arg == "--project-file" or arg == "--project" then
+		projectFile = nextVal()
 	elseif arg == "--alias" then
-		local spec = nextValue()
+		local spec = nextVal()
 		local eq = spec:find("=", 1, true)
-		local rawName = if eq ~= nil then spec:sub(1, eq - 1) else spec
-		local rawUrl = if eq ~= nil then spec:sub(eq + 1) else nil
-		local name = (util.trim(rawName):gsub("^@", "")):lower()
+		local name = (util.trim(if eq ~= nil then spec:sub(1, eq - 1) else spec):gsub("^@", "")):lower()
 		if name == "" then
 			fail("invalid --alias: " .. spec)
 		end
-		local cleanUrl = if rawUrl ~= nil then (util.trim(rawUrl):gsub("/+$", "")) else ""
-		aliases[name] = if cleanUrl ~= "" then cleanUrl else true
+		local url = if eq ~= nil then (util.trim(spec:sub(eq + 1)):gsub("/+$", "")) else ""
+		aliases[name] = if url ~= "" then url else true
+	elseif arg == "--include" then
+		table.insert(includes, nextVal())
+	elseif arg == "--exclude" then
+		table.insert(excludes, nextVal())
+	elseif arg == "--cache-dir" then
+		cacheDir = nextVal()
+	elseif arg == "--out" then
+		outFile = nextVal()
+	elseif arg == "--include-private" then
+		includePrivate = true
 	elseif arg == "--report-undocumented" then
 		reportUndocumented = true
 	elseif arg == "--pretty" then
 		pretty = true
+	elseif arg == "--worker-manifest" or arg == "--emit-ir" then
+		workerManifest = nextVal()
+	elseif arg == "--finalize-ir" then
+		finalizeManifest = nextVal()
 	else
 		fail("unknown argument: " .. arg)
 	end
 	i += 1
 end
 
+if workerManifest ~= nil then
+	runWorkerManifest(workerManifest)
+end
+
+local irMap: { [string]: string }? = nil
+if finalizeManifest ~= nil then
+	local m = loadJsonFile(finalizeManifest, "finalize manifest")
+	root, projectFile, cacheDir, outFile =
+		root or m.root, projectFile or m.projectFile, cacheDir or m.cacheDir, outFile or m.out
+	includePrivate = includePrivate or m.includePrivate == true
+	reportUndocumented = reportUndocumented or m.reportUndocumented == true
+	pretty = pretty or m.pretty == true
+	for _, e in (if type(m.entries) == "table" then m.entries else {}) do
+		table.insert(entries, e)
+	end
+	for _, p in (if type(m.include) == "table" then m.include else {}) do
+		table.insert(includes, p)
+	end
+	for _, p in (if type(m.exclude) == "table" then m.exclude else {}) do
+		table.insert(excludes, p)
+	end
+	copyAliases(m.aliases, aliases)
+	if type(m.irFiles) == "table" then
+		irMap = m.irFiles
+	end
+end
+
 if root == nil then
 	fail("--root is required")
-end
-if #entries == 0 then
-	-- The caller always passes at least one `--entry`. An empty `[source] entries`
-	-- config means a guide-only site, which never spawns the extractor.
+elseif #entries == 0 then
 	fail("--entry is required")
 end
 
@@ -92,38 +180,46 @@ local rootAbs = util.resolvePath(root :: string)
 if not util.isDir(rootAbs) then
 	fail("root directory does not exist: " .. rootAbs)
 end
-
--- Lute inherits the caller's working directory, which is not necessarily the
--- user project, so a relative `--project-file` must resolve against `--root`.
-if projectFile ~= nil and not util.isAbsolute(projectFile :: string) then
-	projectFile = util.normPath(util.joinPath(rootAbs, projectFile :: string))
-end
-local proj, projErr = requiresMod.load(rootAbs, { projectFile = projectFile, aliases = aliases })
+local proj, projErr =
+	requiresMod.load(rootAbs, { projectFile = normalizeProjectFile(rootAbs, projectFile), aliases = aliases })
 if proj == nil or projErr ~= nil then
 	fail(tostring(projErr))
 end
-local diag = util.diagnostics()
 
-local entryAbsPaths: { string } = {}
-local entryIds: { string } = {}
-local seenEntryAbs: { [string]: boolean } = {}
+local diag, entryAbsPaths, entryIds, seenEntry =
+	util.diagnostics(), {} :: { string }, {} :: { string }, {} :: { [string]: boolean }
 for _, entry in entries do
 	local list, err = graphMod.expandEntries(rootAbs, entry)
 	if list == nil then
 		fail(tostring(err))
 	end
 	for _, abs in list :: { string } do
-		if not seenEntryAbs[abs] then
-			seenEntryAbs[abs] = true
+		local key = util.canonicalKey(abs)
+		if not seenEntry[key] then
+			seenEntry[key] = true
 			table.insert(entryAbsPaths, abs)
 			table.insert(entryIds, util.relPath(rootAbs, abs))
 		end
 	end
 end
 
-local g = graphMod.build(proj, entryAbsPaths, diag)
-local docModel = modelMod.assemble(g, diag, { entryPoints = entryIds, reportUndocumented = reportUndocumented })
-
-print(emitMod.encode(docModel, pretty))
-
+local resolvedCacheDir = if cacheDir ~= nil then util.resolvePath(cacheDir) else nil
+local g = graphMod.build(proj, entryAbsPaths, diag, {
+	include = if #includes > 0 then includes else nil,
+	exclude = if #excludes > 0 then excludes else nil,
+	cacheDir = resolvedCacheDir,
+	irMap = irMap,
+	buildCachedModel = if resolvedCacheDir ~= nil or irMap ~= nil then modelMod.buildCachedModel else nil,
+})
+local docModel = modelMod.assemble(
+	g,
+	diag,
+	{ entryPoints = entryIds, reportUndocumented = reportUndocumented, includePrivate = includePrivate }
+)
+local encoded = emitMod.encode(docModel, pretty)
+if outFile ~= nil then
+	util.writeFile(outFile, encoded .. "\n")
+else
+	print(encoded)
+end
 process.exit(0)

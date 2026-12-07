@@ -1,112 +1,81 @@
 --!strict
-
---- Resolves string requires (standard Luau semantics) and Roblox instance-style
---- requires (`script.Parent` chains, `WaitForChild`, and `FindFirstChild`) onto
---- the filesystem, including `.luaurc` alias chains and Rojo `*.project.json`
---- instance trees.
+--- Resolves string requires, `.luaurc` aliases (sorted per INV-20), and Rojo/instance paths with FS caching.
 
 local json = require("@std/json")
 local util = require("./util")
 
 export type RequireInfo = { kind: "string", text: string } | { kind: "ipath", segs: { string } } | { kind: "dynamic" }
-
-export type RojoNode = {
-	name: string,
-	fsPath: string?, -- absolute
-	children: { [string]: RojoNode },
-	parent: RojoNode?,
-}
-
+export type RojoNode = { name: string, fsPath: string?, children: { [string]: RojoNode }, parent: RojoNode? }
 export type Project = {
-	root: string, -- absolute
+	root: string,
 	rojoRoot: RojoNode?,
-	rojoByPath: { [string]: RojoNode }, -- normalized abs fsPath -> node
+	rojoByPath: { [string]: RojoNode },
 	luaurcCache: { [string]: { [string]: string }? },
-	luaurcBroken: { [string]: boolean }, -- dirs whose .luaurc failed to parse
-	aliases: { [string]: string | boolean }, -- runtime-provided aliases (lowercased) -> docs base URL, or true
+	luaurcBroken: { [string]: boolean },
+	aliases: { [string]: string | boolean },
+	pathTypeCache: { [string]: string | false },
 }
-
---- A runtime module referenced through a runtime alias (`@lute/...`, `@lune/...`).
---- `spelling` is the require string as written, `alias` and `path` are its two
---- halves (`lute`, `net/client`), and `url` is its documentation page when the
---- alias has a base URL configured.
 export type External = { spelling: string, alias: string, path: string, url: string? }
-
 export type Resolution =
 	{ ok: true, absPath: string }
 	| { ok: false, reason: string, detail: string, external: External? }
 
 local requires = {}
+local isInitFile, stem, readFileSafe = util.isInitFile, util.stem, util.readFileSafe
+local MODULE_EXTS = { ".luau", ".d.luau", ".lua" }
 
-local isDir, isFile, isInitFile, stem = util.isDir, util.isFile, util.isInitFile, util.stem
-local readFileSafe = util.readFileSafe
+local function cachedPathType(proj: Project?, p: string): string?
+	if proj == nil then
+		return util.pathType(p)
+	end
+	local cached = proj.pathTypeCache[p]
+	if cached == nil then
+		local kind = util.pathType(p)
+		proj.pathTypeCache[p] = if kind ~= nil then kind else false
+		return kind
+	end
+	return if cached == false then nil else cached
+end
 
---- Rewrites `.luaurc` text into strict JSON. Luau parses `.luaurc` with its own
---- lexer (`Config.cpp`), which accepts `--` line and block comments, `//` line
---- comments, `/* ... */` JSONC block comments, and trailing commas before closing
---- brackets. Strip comments and trailing commas outside string literals while
---- slicing contiguous plain runs.
 local function luaurcToJson(text: string): string
-	local out: { string } = {}
-	local lastNonWs = 0
-	local i = 1
-	local n = #text
+	local out: { string }, lastNonWs, i, n = {}, 0, 1, #text
 	while i <= n do
-		local c = text:sub(i, i)
+		local c, nxt = text:sub(i, i), text:sub(i + 1, i + 1)
 		if c == '"' then
 			local j = util.closingQuote(text, i)
 			table.insert(out, text:sub(i, j))
-			lastNonWs = #out
-			i = j + 1
-		elseif c == "-" and text:sub(i + 1, i + 1) == "-" then
+			lastNonWs, i = #out, j + 1
+		elseif c == "-" and nxt == "-" then
 			i = util.commentEnd(text, i)
-		elseif c == "/" and text:sub(i + 1, i + 1) == "/" then
+		elseif c == "/" and nxt == "/" then
 			i = text:find("\n", i, true) or (n + 1)
-		elseif c == "/" and text:sub(i + 1, i + 1) == "*" then
+		elseif c == "/" and nxt == "*" then
 			local closeAt = text:find("*/", i + 2, true)
 			i = if closeAt ~= nil then closeAt + 2 else n + 1
 		elseif c == "," then
 			table.insert(out, ",")
-			lastNonWs = #out
-			i += 1
+			lastNonWs, i = #out, i + 1
 		elseif c == "}" or c == "]" then
 			if lastNonWs > 0 and out[lastNonWs] == "," then
-				-- Remove a trailing comma from the last non-blank token emitted.
 				out[lastNonWs] = ""
 			end
 			table.insert(out, c)
-			lastNonWs = #out
-			i += 1
+			lastNonWs, i = #out, i + 1
 		else
-			local start = i
-			local j = i
-			while j <= n do
-				local hit = text:find('["%-/,}%]]', j)
-				if hit == nil then
-					j = n + 1
-					break
+			local hit = text:find('["%-/,}%]]', i)
+			local stop = if hit == nil then n + 1 else hit
+			if hit ~= nil then
+				local hc, hn = text:sub(hit, hit), text:sub(hit + 1, hit + 1)
+				if (hc == "-" and hn ~= "-") or (hc == "/" and hn ~= "/" and hn ~= "*") then
+					stop = hit + 1
 				end
-				local hc = text:sub(hit, hit)
-				local hn = text:sub(hit + 1, hit + 1)
-				if
-					hc == '"'
-					or hc == ","
-					or hc == "}"
-					or hc == "]"
-					or (hc == "-" and hn == "-")
-					or (hc == "/" and (hn == "/" or hn == "*"))
-				then
-					j = hit
-					break
-				end
-				j = hit + 1
 			end
-			local chunk = text:sub(start, j - 1)
+			local chunk = text:sub(i, stop - 1)
 			table.insert(out, chunk)
 			if chunk:find("%S") ~= nil then
 				lastNonWs = #out
 			end
-			i = j
+			i = stop
 		end
 	end
 	return table.concat(out)
@@ -117,90 +86,25 @@ local function parseJson(text: string): any?
 	return if ok then value else nil
 end
 
-local MAX_NESTED_PROJECTS = 10
-
-local buildRojoNode: (
-	name: string,
-	spec: { [string]: any },
-	baseDir: string,
-	depth: number,
-	byPath: { [string]: RojoNode }
-) -> RojoNode
-
---- If `abs` is a nested Rojo project mount (a directory containing
---- `default.project.json`, or a `$path` pointing directly to a
---- `*.project.json` file), merges its root tree into `node`.
-local function mountNestedProject(node: RojoNode, abs: string, depth: number, byPath: { [string]: RojoNode })
-	if depth >= MAX_NESTED_PROJECTS then
-		return
-	end
-	local absType = util.pathType(abs)
-	if absType == nil then
-		return
-	end
-	local isDirMount = absType == "dir"
-	local nestedFile = if isDirMount
-		then util.joinPath(abs, "default.project.json")
-		elseif abs:match("%.project%.json$") ~= nil then abs
-		else nil
-	local nestedText = if nestedFile ~= nil then readFileSafe(nestedFile) else nil
-	if nestedText == nil then
-		return
-	end
-	local nested = parseJson(nestedText)
-	if nested == nil or type(nested.tree) ~= "table" then
-		return
-	end
-	local nestedBase = if isDirMount then abs else util.dirname(abs)
-	local nestedNode = buildRojoNode(node.name, nested.tree, nestedBase, depth + 1, byPath)
-	node.fsPath = nestedNode.fsPath or node.fsPath
-	if node.fsPath ~= nil then
-		byPath[node.fsPath :: string] = node
-	end
-	for childName, child in nestedNode.children do
-		node.children[childName] = child
-		child.parent = node
-	end
-end
-
 local function rojoChildKeys(spec: { [string]: any }): { string }
-	-- Sort child keys rather than iterating in hash order so two children
-	-- sharing one `$path` resolve deterministically in `byPath`.
-	local childKeys: { string } = {}
-	for key, value in spec do
-		if type(key) == "string" and key:sub(1, 1) ~= "$" and type(value) == "table" then
-			table.insert(childKeys, key)
+	local keys: { string } = {}
+	for k, v in spec do
+		if type(k) == "string" and k:sub(1, 1) ~= "$" and type(v) == "table" then
+			table.insert(keys, k)
 		end
 	end
-	table.sort(childKeys)
-	return childKeys
+	table.sort(keys)
+	return keys
 end
 
-local function shouldSkipOptionalChild(childSpec: { [string]: any }, baseDir: string): boolean
-	local childRawPath = childSpec["$path"]
-	if type(childRawPath) ~= "table" or type(childRawPath.optional) ~= "string" or childSpec["$className"] ~= nil then
-		return false
-	end
-	local optAbs = util.normPath(util.joinPath(baseDir, childRawPath.optional))
-	if util.pathType(optAbs) ~= nil then
-		return false
-	end
-	return #rojoChildKeys(childSpec) == 0
-end
-
-function buildRojoNode(
+local function buildRojoNode(
 	name: string,
 	spec: { [string]: any },
 	baseDir: string,
 	depth: number,
 	byPath: { [string]: RojoNode }
 ): RojoNode
-	local node: RojoNode = {
-		name = name,
-		fsPath = nil,
-		children = {},
-		parent = nil,
-	}
+	local node: RojoNode = { name = name, fsPath = nil, children = {}, parent = nil }
 	local rawPath = spec["$path"]
 	local specPath: string? = if type(rawPath) == "string"
 		then rawPath
@@ -208,66 +112,81 @@ function buildRojoNode(
 		else nil
 	if specPath ~= nil then
 		local abs = util.normPath(util.joinPath(baseDir, specPath))
-		if type(rawPath) == "string" or util.pathType(abs) ~= nil then
+		local absType = util.pathType(abs)
+		if type(rawPath) == "string" or absType ~= nil then
 			node.fsPath = abs
-			byPath[abs] = node
-			mountNestedProject(node, abs, depth, byPath)
+			byPath[util.canonicalKey(abs)] = node
+			if depth < 10 and absType ~= nil then
+				local isDir = absType == "dir"
+				local nestedFile = if isDir
+					then util.joinPath(abs, "default.project.json")
+					elseif abs:match("%.project%.json$") then abs
+					else nil
+				local nested = if nestedFile ~= nil then parseJson(readFileSafe(nestedFile) or "") else nil
+				if nested ~= nil and type(nested.tree) == "table" then
+					local sub = buildRojoNode(
+						node.name,
+						nested.tree,
+						if isDir then abs else util.dirname(abs),
+						depth + 1,
+						byPath
+					)
+					node.fsPath = sub.fsPath or node.fsPath
+					if node.fsPath ~= nil then
+						byPath[util.canonicalKey(node.fsPath)] = node
+					end
+					for cn, c in sub.children do
+						node.children[cn], c.parent = c, node
+					end
+				end
+			end
 		end
 	end
 	for _, key in rojoChildKeys(spec) do
-		local childSpec: { [string]: any } = spec[key]
-		if not shouldSkipOptionalChild(childSpec, baseDir) then
-			local child = buildRojoNode(key, childSpec, baseDir, depth, byPath)
-			child.parent = node
-			node.children[key] = child
+		local cs: { [string]: any } = spec[key]
+		local cr = cs["$path"]
+		local skip = type(cr) == "table"
+			and type(cr.optional) == "string"
+			and cs["$className"] == nil
+			and util.pathType(util.normPath(util.joinPath(baseDir, cr.optional))) == nil
+			and #rojoChildKeys(cs) == 0
+		if not skip then
+			local child = buildRojoNode(key, cs, baseDir, depth, byPath)
+			child.parent, node.children[key] = node, child
 		end
 	end
 	return node
 end
 
---- Loads project configuration. Returns an error string only when an explicit
---- `projectFile` is unreadable or invalid. The default `default.project.json`
---- probe is best-effort.
 function requires.load(
 	root: string,
 	opts: { projectFile: string?, aliases: { [string]: string | boolean }? }?
 ): (Project, string?)
-	local explicitProject: string? = if opts ~= nil then opts.projectFile else nil
-	local cliAliases: { [string]: string | boolean } = if opts ~= nil and opts.aliases ~= nil then opts.aliases else {}
-	local explicit = explicitProject ~= nil
+	local explicit = if opts ~= nil then opts.projectFile else nil
 	local self: Project = {
 		root = util.normPath(root),
-		rojoRoot = nil,
 		rojoByPath = {},
 		luaurcCache = {},
 		luaurcBroken = {},
-		aliases = cliAliases,
+		aliases = if opts ~= nil and opts.aliases ~= nil then opts.aliases else {},
+		pathTypeCache = {},
 	}
-
-	local projectFile = explicitProject or util.joinPath(root, "default.project.json")
-	local text = readFileSafe(projectFile)
+	local pf = explicit or util.joinPath(root, "default.project.json")
+	local text = readFileSafe(pf)
 	if text == nil then
-		if explicit then
-			return self, "could not read project file: " .. projectFile
-		end
-		return self, nil
+		return self, if explicit ~= nil then "could not read project file: " .. pf else nil
 	end
 	local data = parseJson(text)
 	if data == nil or type(data.tree) ~= "table" then
-		if explicit then
-			return self, "not a rojo project file (invalid JSON or no tree): " .. projectFile
-		end
-		return self, nil
+		return self, if explicit ~= nil then "not a rojo project file (invalid JSON or no tree): " .. pf else nil
 	end
-	self.rojoRoot = buildRojoNode(data.name or "root", data.tree, util.dirname(projectFile), 0, self.rojoByPath)
-
+	self.rojoRoot = buildRojoNode(data.name or "root", data.tree, util.dirname(pf), 0, self.rojoByPath)
 	return self, nil
 end
 
 local function loadDirAliases(self: Project, d: string): { [string]: string }
-	local cached = self.luaurcCache[d]
-	if cached ~= nil then
-		return cached
+	if self.luaurcCache[d] ~= nil then
+		return self.luaurcCache[d] :: { [string]: string }
 	end
 	local aliases: { [string]: string } = {}
 	self.luaurcCache[d] = aliases
@@ -283,25 +202,24 @@ local function loadDirAliases(self: Project, d: string): { [string]: string }
 	if type(data.aliases) ~= "table" then
 		return aliases
 	end
-	for name, target in data.aliases do
-		if type(name) == "string" and type(target) == "string" then
-			aliases[name:lower()] = if util.isAbsolute(target)
-				then util.normPath(target)
-				else util.normPath(util.joinPath(d, target))
+	local rawKeys: { string } = {}
+	for name in data.aliases do
+		if type(name) == "string" then
+			table.insert(rawKeys, name)
+		end
+	end
+	table.sort(rawKeys)
+	for _, name in rawKeys do
+		local target = data.aliases[name]
+		if type(target) == "string" then
+			aliases[name:lower()] = util.normPath(if util.isAbsolute(target) then target else util.joinPath(d, target))
 		end
 	end
 	return aliases
 end
 
---- Merges `.luaurc` aliases from `project.root` down to `fileAbs`'s directory,
---- with nearer `.luaurc` files overriding outer ones. Resolves alias targets to
---- absolute paths and lowercases keys (Luau resolves aliases case-insensitively).
---- The second return lists directories whose `.luaurc` failed to parse so an
---- unresolved alias diagnostic can name the broken file.
 local function aliasesFor(self: Project, fileAbs: string): ({ [string]: string }, { string })
-	local dir = util.dirname(util.normPath(fileAbs))
-	local chain: { string } = {}
-	local cursor: string? = dir
+	local chain: { string }, cursor: string? = {}, util.dirname(util.normPath(fileAbs))
 	while cursor ~= nil do
 		table.insert(chain, 1, cursor)
 		if cursor == self.root then
@@ -309,9 +227,7 @@ local function aliasesFor(self: Project, fileAbs: string): ({ [string]: string }
 		end
 		cursor = util.parentDir(cursor)
 	end
-
-	local merged: { [string]: string } = {}
-	local broken: { string } = {}
+	local merged: { [string]: string }, broken: { string } = {}, {}
 	for _, d in chain do
 		local cached = loadDirAliases(self, d)
 		if self.luaurcBroken[d] then
@@ -324,56 +240,45 @@ local function aliasesFor(self: Project, fileAbs: string): ({ [string]: string }
 	return merged, broken
 end
 
-function requires.rojoNodeAt(self: Project, absPath: string): RojoNode?
-	return self.rojoByPath[util.normPath(absPath)]
+local function rojoNodeAt(self: Project, absPath: string): RojoNode?
+	return self.rojoByPath[util.canonicalKey(absPath)]
+end
+
+local function rojoNodeFor(self: Project, fileAbs: string): RojoNode?
+	return rojoNodeAt(self, fileAbs) or (if isInitFile(fileAbs) then rojoNodeAt(self, util.dirname(fileAbs)) else nil)
 end
 
 local function isModuleFile(p: string): boolean
 	local base = util.basename(p)
-	if base:match("%.server%.luau?$") ~= nil or base:match("%.client%.luau?$") ~= nil then
-		return false
-	end
-	return base:match("%.luau?$") ~= nil
+	return base:match("%.server%.luau?$") == nil
+		and base:match("%.client%.luau?$") == nil
+		and base:match("%.luau?$") ~= nil
 end
 
-local MODULE_EXTS = { ".luau", ".d.luau", ".lua" }
-
---- Probes `base .. ".luau"`, `base .. ".d.luau"`, then `base .. ".lua"`, centralizing extension precedence.
-local function luauOrLua(base: string): string?
+local function luauOrLua(proj: Project?, base: string): string?
 	for _, ext in MODULE_EXTS do
-		local candidate = base .. ext
-		if isFile(candidate) and isModuleFile(candidate) then
-			return candidate
+		local c = base .. ext
+		if cachedPathType(proj, c) == "file" and isModuleFile(c) then
+			return c
 		end
 	end
 	return nil
 end
 
-local function findInitFile(dir: string): string?
-	return luauOrLua(util.joinPath(dir, "init"))
+function requires.findInitFile(dir: string, proj: Project?): string?
+	return luauOrLua(proj, util.joinPath(dir, "init"))
 end
-requires.findInitFile = findInitFile
 
---- Resolves `p` to a module file via a single `pathType` check plus extension/init probes.
-local function findModuleFile(p: string): string?
-	local kind = util.pathType(p)
+local function findModuleFile(proj: Project?, p: string): string?
+	local kind = cachedPathType(proj, p)
 	if kind == "file" and isModuleFile(p) then
 		return p
 	end
-	local sibling = luauOrLua(p)
-	if sibling ~= nil then
-		return sibling
-	end
-	if kind == "dir" then
-		return findInitFile(p)
-	end
-	return nil
+	return luauOrLua(proj, p) or (if kind == "dir" then requires.findInitFile(p, proj) else nil)
 end
 
-local resolveInstancePath: (project: Project, fromFileAbs: string, segs: { string }) -> Resolution -- forward
+local resolveInstancePath: (project: Project, fromFileAbs: string, segs: { string }) -> Resolution
 
---- Converts a relative require path (`./x`, `../x`, or `@self/x`) into instance-path
---- segments (`"Parent"` and child names) for Rojo `$path` mount fallback.
 local function relativeRojoSegs(rel: string, fromSelf: boolean): { string }
 	local segs: { string } = if fromSelf then {} else { "Parent" }
 	for part in rel:gmatch("[^/]+") do
@@ -386,66 +291,46 @@ local function relativeRojoSegs(rel: string, fromSelf: boolean): { string }
 	return segs
 end
 
---- String require semantics:
----   * plain file `foo.luau`: `./x` is a sibling of `foo.luau`, and `@self/x`
----     reaches into the child directory named after it (`foo/x`)
----   * `init.luau`: the module node IS its directory, so `./x` is a sibling of
----     that directory and `@self/x` reaches inside it
 function requires.resolveString(project: Project, fromFileAbs: string, text: string): Resolution
-	local fromInit = isInitFile(fromFileAbs)
-	local fileDir = util.dirname(fromFileAbs)
+	local fromInit, fileDir = isInitFile(fromFileAbs), util.dirname(fromFileAbs)
 	local baseDir = if fromInit then util.dirname(fileDir) else fileDir
-
-	local target: string? = nil
-	local rojoSegs: { string }? = nil
+	local target: string?, rojoSegs: { string }? = nil, nil
 	if text:sub(1, 2) == "./" then
-		target = util.joinPath(baseDir, text:sub(3))
-		rojoSegs = relativeRojoSegs(text:sub(3), false)
+		target, rojoSegs = util.joinPath(baseDir, text:sub(3)), relativeRojoSegs(text:sub(3), false)
 	elseif text:sub(1, 3) == "../" then
-		target = util.joinPath(baseDir, text)
-		rojoSegs = relativeRojoSegs(text, false)
+		target, rojoSegs = util.joinPath(baseDir, text), relativeRojoSegs(text, false)
 	elseif text:sub(1, 1) == "@" then
-		-- Dots are legal in alias names, so the character class must include `.`
-		-- or `@my.pkg/mod` would fail to match.
 		local alias, rest = text:match("^@([%w_%-%.]+)/?(.*)$")
 		if alias == nil or rest == nil then
 			return { ok = false, reason = "require-unresolved", detail = "malformed alias " .. text }
 		end
-		-- Luau alias resolution is case-insensitive, so both `@self` and `.luaurc`
-		-- lookups compare lowercased keys.
-		if alias:lower() == "self" then
+		local lower = alias:lower()
+		if lower == "self" then
 			local selfDir = if fromInit then fileDir else util.joinPath(fileDir, stem(fromFileAbs))
-			target = if rest ~= "" then util.joinPath(selfDir, rest) else selfDir
-			rojoSegs = relativeRojoSegs(rest, true)
+			target, rojoSegs =
+				if rest ~= "" then util.joinPath(selfDir, rest) else selfDir, relativeRojoSegs(rest, true)
 		else
 			local aliases, broken = aliasesFor(project, fromFileAbs)
-			local aliasTarget = aliases[alias:lower()]
-			local isHiddenPkg = aliasTarget ~= nil
+			local aliasTarget = aliases[lower]
+			local isHidden = aliasTarget ~= nil
 				and not util.isOutsideRoot(project.root, aliasTarget)
 				and util.relPath(project.root, aliasTarget):match("^%.[^/]") ~= nil
-			-- A `.luaurc` alias into project source overrides runtime aliases so
-			-- projects that shadow `@std` locally resolve to their own files;
-			-- aliases into dot-directories (`.sert/`, `.pesde/`) are external packages.
-			local runtime = if aliasTarget == nil or isHiddenPkg
-				then (project.aliases[alias:lower()] or isHiddenPkg)
-				else false
+			local runtime = if aliasTarget == nil or isHidden then (project.aliases[lower] or isHidden) else false
 			if runtime then
-				local url: string? = nil
-				if type(runtime) == "string" then
-					url = if rest ~= "" then runtime .. "/" .. rest else runtime
-				end
+				local url = if type(runtime) == "string"
+					then (if rest ~= "" then runtime .. "/" .. rest else runtime)
+					else nil
 				return {
 					ok = false,
 					reason = "require-external",
 					detail = "runtime module " .. text,
-					external = { spelling = text, alias = alias:lower(), path = rest, url = url },
+					external = { spelling = text, alias = lower, path = rest, url = url },
 				}
 			end
 			if aliasTarget == nil then
-				local detail = "unknown alias @" .. alias
-				if #broken > 0 then
-					detail ..= " (malformed .luaurc in " .. table.concat(broken, ", ") .. ")"
-				end
+				local detail = "unknown alias @"
+					.. alias
+					.. (if #broken > 0 then " (malformed .luaurc in " .. table.concat(broken, ", ") .. ")" else "")
 				return { ok = false, reason = "require-unresolved", detail = detail }
 			end
 			target = if rest ~= "" then util.joinPath(aliasTarget, rest) else aliasTarget
@@ -453,8 +338,7 @@ function requires.resolveString(project: Project, fromFileAbs: string, text: str
 	else
 		return { ok = false, reason = "require-unresolved", detail = "bare require path " .. string.format("%q", text) }
 	end
-
-	local resolved = findModuleFile(util.normPath(target :: string))
+	local resolved = findModuleFile(project, util.normPath(target :: string))
 	if resolved == nil and project.rojoRoot ~= nil and rojoSegs ~= nil then
 		local viaRojo = resolveInstancePath(project, fromFileAbs, rojoSegs)
 		if viaRojo.ok then
@@ -467,89 +351,66 @@ function requires.resolveString(project: Project, fromFileAbs: string, text: str
 	return { ok = true, absPath = util.normPath(resolved) }
 end
 
---- Virtual node for instance-path navigation: an fs location plus an optional
---- Rojo tree node (mounts, renamed children, and nested projects).
 type VNode = { fsPath: string?, rojo: RojoNode?, isFile: boolean }
 
---- Returns the Rojo node for `fileAbs`: either a direct mount of the file itself
---- or, for `init.luau`, the node mounted at its parent directory. Direct file
---- mounts take priority over directory mounts.
-local function rojoNodeFor(project: Project, fileAbs: string): RojoNode?
-	local node = requires.rojoNodeAt(project, fileAbs)
-	if node == nil and isInitFile(fileAbs) then
-		node = requires.rojoNodeAt(project, util.dirname(fileAbs))
-	end
-	return node
-end
-
---- Starting `VNode` for `script` in `fileAbs`. An `init.luau` file navigates as
---- its parent directory regardless of whether Rojo mounted the file or the directory.
-local function vnodeForFile(project: Project, fileAbs: string): VNode
-	local rojo = rojoNodeFor(project, fileAbs)
-	if isInitFile(fileAbs) then
-		return { fsPath = util.dirname(fileAbs), rojo = rojo, isFile = false }
-	end
-	return { fsPath = util.normPath(fileAbs), rojo = rojo, isFile = true }
-end
-
-local function vnodeFromRojo(node: RojoNode): VNode
-	local fsPath = node.fsPath
+local function vnodeFromRojo(project: Project, node: RojoNode): VNode
 	return {
-		fsPath = fsPath,
+		fsPath = node.fsPath,
 		rojo = node,
-		isFile = fsPath ~= nil and isFile(fsPath :: string),
+		isFile = node.fsPath ~= nil and cachedPathType(project, node.fsPath) == "file",
 	}
 end
 
-local function parentOf(project: Project, v: VNode): VNode?
-	if v.rojo ~= nil and v.rojo.parent ~= nil then
-		return vnodeFromRojo(v.rojo.parent :: RojoNode)
-	end
-	if v.fsPath == nil then
-		return nil
-	end
-	local parentDir = util.parentDir(v.fsPath :: string)
-	if parentDir == nil then
-		return nil
-	end
-	return { fsPath = parentDir, rojo = requires.rojoNodeAt(project, parentDir), isFile = false }
-end
-
-local function childOf(project: Project, v: VNode, name: string): VNode?
-	if v.rojo ~= nil then
-		local child = v.rojo.children[name]
-		if child ~= nil then
-			return vnodeFromRojo(child)
+resolveInstancePath = function(project: Project, fromFileAbs: string, segs: { string }): Resolution
+	local rojo = rojoNodeFor(project, fromFileAbs)
+	local v: VNode? = if isInitFile(fromFileAbs)
+		then { fsPath = util.dirname(fromFileAbs), rojo = rojo, isFile = false }
+		else { fsPath = util.normPath(fromFileAbs), rojo = rojo, isFile = true }
+	for _, seg in segs do
+		if v == nil then
+			break
+		end
+		if seg == "Parent" then
+			if v.rojo ~= nil and v.rojo.parent ~= nil then
+				v = vnodeFromRojo(project, v.rojo.parent)
+			elseif v.fsPath ~= nil then
+				local pDir = util.parentDir(v.fsPath)
+				v = if pDir ~= nil then { fsPath = pDir, rojo = rojoNodeAt(project, pDir), isFile = false } else nil
+			else
+				v = nil
+			end
+		elseif v.rojo ~= nil and v.rojo.children[seg] ~= nil then
+			v = vnodeFromRojo(project, v.rojo.children[seg])
+		elseif v.fsPath ~= nil then
+			local base = if v.isFile then util.joinPath(util.dirname(v.fsPath), stem(v.fsPath)) else v.fsPath :: string
+			local cand = luauOrLua(project, util.joinPath(base, seg))
+			if cand ~= nil then
+				v = { fsPath = util.normPath(cand), rojo = rojoNodeAt(project, cand), isFile = true }
+			else
+				local sub = util.joinPath(base, seg)
+				v = if cachedPathType(project, sub) == "dir"
+					then { fsPath = util.normPath(sub), rojo = rojoNodeAt(project, sub), isFile = false }
+					else nil
+			end
+		else
+			v = nil
 		end
 	end
-	local base = v.fsPath
-	if base == nil then
-		return nil
+	if v == nil then
+		return { ok = false, reason = "require-unresolved", detail = "instance path script." .. table.concat(segs, ".") }
 	end
-	if v.isFile then
-		-- Children of a file module live in a sibling directory with the same stem.
-		base = util.joinPath(util.dirname(base :: string), stem(base :: string))
+	local mf = if v.fsPath == nil
+		then nil
+		elseif v.isFile then (if isModuleFile(v.fsPath) then v.fsPath else nil)
+		else findModuleFile(project, v.fsPath)
+	if mf == nil then
+		return {
+			ok = false,
+			reason = "require-nonmodule",
+			detail = "instance path script." .. table.concat(segs, ".") .. " is not a module file",
+		}
 	end
-	local candidate = luauOrLua(util.joinPath(base :: string, name))
-	if candidate ~= nil then
-		return { fsPath = util.normPath(candidate), rojo = requires.rojoNodeAt(project, candidate), isFile = true }
-	end
-	local subdir = util.joinPath(base :: string, name)
-	if isDir(subdir) then
-		return { fsPath = util.normPath(subdir), rojo = requires.rojoNodeAt(project, subdir), isFile = false }
-	end
-	return nil
-end
-
-local function vnodeModuleFile(v: VNode): string?
-	if v.fsPath == nil then
-		return nil
-	end
-	if v.isFile then
-		local p = v.fsPath :: string
-		return if isModuleFile(p) then p else nil
-	end
-	return findModuleFile(v.fsPath :: string)
+	return { ok = true, absPath = util.normPath(mf) }
 end
 
 function requires.instanceName(project: Project, fileAbs: string): string
@@ -557,21 +418,12 @@ function requires.instanceName(project: Project, fileAbs: string): string
 	if node ~= nil and node.name ~= nil and node.name ~= "" then
 		return node.name
 	end
-	if isInitFile(fileAbs) then
-		return util.basename(util.dirname(fileAbs))
-	end
-	return stem(fileAbs)
+	return if isInitFile(fileAbs) then util.basename(util.dirname(fileAbs)) else stem(fileAbs)
 end
 
---- Computes the Rojo instance path for `fileAbs` by climbing to the nearest
---- mounted Rojo ancestor and appending the folder names crossed on the way down.
---- Returns `nil` when the climb reaches the filesystem root without hitting a
---- Rojo mount, letting the caller fall back to folder layout.
 function requires.instancePath(project: Project, fileAbs: string): { string }?
-	local node = rojoNodeFor(project, fileAbs)
-	local below: { string } = {}
+	local node, below: { string } = rojoNodeFor(project, fileAbs), {}
 	if node == nil then
-		-- `dir/init.luau` represents `dir`, so start climbing from the directory.
 		local current = if isInitFile(fileAbs) then util.dirname(fileAbs) else util.normPath(fileAbs)
 		while node == nil do
 			table.insert(below, 1, stem(current))
@@ -580,57 +432,29 @@ function requires.instancePath(project: Project, fileAbs: string): { string }?
 				return nil
 			end
 			current = parent
-			node = requires.rojoNodeAt(project, current)
+			node = rojoNodeAt(project, current)
 		end
 	end
-
-	local path: { string } = {}
-	local ancestor: RojoNode? = node
-	while ancestor ~= nil do
-		table.insert(path, 1, ancestor.name)
-		ancestor = ancestor.parent
+	local path: { string }, anc: RojoNode? = {}, node
+	while anc ~= nil do
+		table.insert(path, 1, anc.name)
+		anc = anc.parent
 	end
-	for _, name in below do
-		table.insert(path, name)
+	for _, n in below do
+		table.insert(path, n)
 	end
 	return path
 end
 
-resolveInstancePath = function(project: Project, fromFileAbs: string, segs: { string }): Resolution
-	local v: VNode? = vnodeForFile(project, fromFileAbs)
-	for _, seg in segs do
-		if v == nil then
-			break
-		end
-		if seg == "Parent" then
-			v = parentOf(project, v :: VNode)
-		else
-			v = childOf(project, v :: VNode, seg)
-		end
-	end
-	if v == nil then
-		return { ok = false, reason = "require-unresolved", detail = "instance path script." .. table.concat(segs, ".") }
-	end
-	local moduleFile = vnodeModuleFile(v :: VNode)
-	if moduleFile == nil then
-		return {
-			ok = false,
-			reason = "require-nonmodule",
-			detail = "instance path script." .. table.concat(segs, ".") .. " is not a module file",
-		}
-	end
-	return { ok = true, absPath = util.normPath(moduleFile) }
-end
-
-function requires.resolve(project: Project, fromFileAbs: string, requireInfo: RequireInfo?): Resolution
-	if requireInfo == nil or requireInfo.kind == "dynamic" then
+function requires.resolve(project: Project, fromFileAbs: string, info: RequireInfo?): Resolution
+	if info == nil or info.kind == "dynamic" then
 		return { ok = false, reason = "require-unresolved", detail = "dynamic require argument" }
 	end
-	if requireInfo.kind == "string" then
-		return requires.resolveString(project, fromFileAbs, requireInfo.text)
+	if info.kind == "string" then
+		return requires.resolveString(project, fromFileAbs, info.text)
 	end
-	if requireInfo.kind == "ipath" then
-		return resolveInstancePath(project, fromFileAbs, requireInfo.segs)
+	if info.kind == "ipath" then
+		return resolveInstancePath(project, fromFileAbs, info.segs)
 	end
 	return { ok = false, reason = "require-unresolved", detail = "unknown require kind" }
 end

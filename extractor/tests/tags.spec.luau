@@ -212,4 +212,37 @@ return function()
 
 	doc = tags.parse({ "@within X", "@function doThing", "Does a thing.", "@yields", "May wait." })
 	t.eq(doc.desc, "Does a thing.\nMay wait.", "prose after non-continuable tags")
+
+	-- INV-05: CommonMark fence rules + quote-aware splitTypeDesc + @public
+	doc = tags.parse({
+		"```luau `not-a-fence`",
+		"@yields",
+		"@public",
+	})
+	t.eq(
+		{ doc.flags.yields == true, doc.flags.public == true },
+		{ true, true },
+		"INV-05: backtick fence info string containing backtick is rejected; @public flag parsed"
+	)
+	doc = tags.parse({
+		"```luau",
+		"``` trailing text is not a closer",
+		"@yields",
+		"```",
+		"@readonly",
+	})
+	t.eq(
+		{ doc.flags.yields == true, doc.flags.readonly == true },
+		{ false, true },
+		"INV-05: fence closer with trailing non-whitespace does not close fence"
+	)
+	doc = tags.parse({
+		'@param mode "a - b" | "c -- d" -- mode selector',
+		'@return "x - y" -- result',
+	})
+	t.eq(
+		{ doc.params[1].type, doc.params[1].desc, doc.returns[1].type, doc.returns[1].desc },
+		{ '"a - b" | "c -- d"', "mode selector", '"x - y"', "result" },
+		"INV-05: splitTypeDesc ignores dashes inside quoted string singleton types"
+	)
 end

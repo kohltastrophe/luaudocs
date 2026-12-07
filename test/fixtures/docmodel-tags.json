@@ -1040,6 +1040,7 @@
 			"types": []
 		}
 	],
+	"options": { "includePrivate": false },
 	"project": {
 		"entryPoints": [
 			"src/init.luau"
