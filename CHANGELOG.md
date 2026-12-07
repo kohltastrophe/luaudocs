@@ -2,6 +2,16 @@
 
 Notable changes to LuauDocs, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html). While the major version is 0, a minor bump may include breaking changes.
 
+## [0.5.0] - 2026-12-07
+
+### Added
+
+- Add content-addressed IR caching, worker sharding, and accuracy fixes. ([e5493da](https://github.com/kohltastrophe/luaudocs/commit/e5493da79bc78ff61d0aea5df8dc586a86d4c227))
+- Add parallel IR cache workers, deep doc-model validation, and 32 MB dependency cap. ([d601ecf](https://github.com/kohltastrophe/luaudocs/commit/d601ecfff96a430386a42a060e70d77c9c0e681e))
+- Split VitePress site-meta, watch alias roots, and add extraNav and _headers. ([fa72d34](https://github.com/kohltastrophe/luaudocs/commit/fa72d34fd1bf50d80e6a107163995d0ff835497b))
+- Emit explicit heading anchors, improve symbol resolution, and simplify llms.txt. ([cccdfdc](https://github.com/kohltastrophe/luaudocs/commit/cccdfdc50deb0e066e14eb71d894d1599479e722))
+- Ship Material 3 Expressive runtime theme and API tree rows. ([72a42be](https://github.com/kohltastrophe/luaudocs/commit/72a42be2f4e2a243eece20953234cc746ff39e19))
+
 ## [0.4.0] - 2026-11-30
 
 ### Added
@@ -69,6 +79,7 @@ Notable changes to LuauDocs, newest first. The format follows [Keep a Changelog]
 
 - Add Luau documentation extractor, static site generator, and CLI.
 
+[0.5.0]: https://github.com/kohltastrophe/luaudocs/releases/tag/v0.5.0
 [0.4.0]: https://github.com/kohltastrophe/luaudocs/releases/tag/v0.4.0
 [0.3.2]: https://github.com/kohltastrophe/luaudocs/releases/tag/v0.3.2
 [0.3.1]: https://github.com/kohltastrophe/luaudocs/releases/tag/v0.3.1
