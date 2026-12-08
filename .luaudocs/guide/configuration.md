@@ -43,11 +43,11 @@ All keys are optional. Commented entries show advanced options:
 ::: code-group
 
 ```toml [luaudocs.toml]
-title = "My Library"                  # defaults to the project folder name
-description = "One-line tagline"      # site description / meta tag
+title = "My Library"                  # inferred from default.project.json / wally.toml / package.json / folder
+description = "One-line tagline"      # inferred from wally.toml / pesde.toml / package.json
 
 [source]
-entries = ["src"]                     # module roots (dir with init.luau, or a file; [] = guide-only)
+entries = ["src"]                     # array of paths, or { MyLib = "src", Extra = "packages/extra/src" }
 # include = ["**/*.luau"]             # only document modules matching these globs
 # exclude = ["**/*.spec.luau"]        # drop matching modules from the docs
 # projectFile = "my.project.json"     # Rojo project mapping the instance tree (default: default.project.json)
@@ -56,24 +56,25 @@ entries = ["src"]                     # module roots (dir with init.luau, or a f
 # dep = { url = "https://dep.example", model = "https://dep.example/docmodel.json" }  # links types to their exact entries
 # lune = false                        # true keeps an alias unlinked, false drops a built-in one
 
-[repo]                                # "view source" + edit links + GitHub icon
-url = "https://github.com/you/repo"   # (init fills this in from your git remote)
+[repo]                                # "view source" + edit links + GitHub icon (inferred from git origin; set repo = false to disable)
+url = "https://github.com/you/repo"
 branch = "main"
 
-# [site]                              # branding (paths live in .luaudocs/public/)
+# [site]                              # branding (public/logo.*, favicon.*, and og.* are auto-detected; set = false to disable)
+# accent = "#0077d4"                  # single hex -> auto light/dark M3E brand tokens, or { light = "…", dark = "…" }
+# heroGradient = ["#0066ee", "#00a870"] # hero title gradient, or { light = […], dark = […] }
 # siteTitle = "Short Name"            # navbar text (defaults to title), or false for logo-only
 # logo = "/logo.svg"                  # header logo, or { light = "…", dark = "…" }
-# favicon = "/favicon.ico"
+# favicon = "/favicon.ico"            # defaults to public/favicon.* or resolved logo
 # ogImage = "/og.png"                 # social-preview image (og:image / twitter:card)
 # footer = { message = "MIT", copyright = "© you" }  # shown on pages without a sidebar
+# extraNav = [{ text = "FAQ", link = "/faq" }]       # appended after Guide / API / Changelog
+# socialLinks = [{ icon = "discord", link = "https://discord.gg/..." }]  # merged after GitHub
 
-# [[site.nav]]                        # header navbar (unset: Guide / API / Changelog as applicable)
+# [[site.nav]]                        # replace the default navbar completely
 # text = "Guide"
 # link = "/guide/getting-started"
 # activeMatch = "^/guide/"            # routes that mark the entry current (default: its link alone)
-# [[site.nav]]                        # nest [[site.nav.items]] under an entry for a dropdown
-# text = "API"
-# link = "/api/"
 
 # [[site.head]]                       # extra head tags on every page (analytics, verification)
 # tag = "script"
@@ -81,7 +82,7 @@ branch = "main"
 # content = "..."                     # inline body, for tags that carry one
 
 [api]
-includePrivate = false                # render _members and @private (badged)
+includePrivate = false                # render _members, @private, and internal helper modules
 linkRobloxTypes = true                # link Roblox classes/enums/datatypes to creator docs
 # reportUndocumented = true           # warn on every public member, class, and type with no doc comment
 
@@ -91,7 +92,7 @@ url = "https://docs.example.com"      # published URL: sitemap.xml + derived bas
 # changelog = false                   # opt out of the CHANGELOG.md -> /changelog page
 # includeReadme = true                # keep a README include fresh for your landing page (see below)
 # llms = false                        # opt out of llms.txt + llms-full.txt
-# model = true                        # publish public/docmodel.json, so other sites can link into this one
+# model = false                       # opt out of public/docmodel.json (published by default)
 ```
 
 :::
@@ -126,7 +127,7 @@ Types referenced through that alias then link straight to their `#anchor` on the
 
 ## The navbar
 
-By default, LuauDocs adds **Guide**, **API**, and **Changelog** links to the top bar when those sections exist (keeping Guide and API highlighted across subpages). Adding `[[site.nav]]` entries replaces the default navbar completely.
+By default, LuauDocs adds **Guide**, **API**, and **Changelog** links to the top bar when those sections exist (keeping Guide and API highlighted across subpages). Use `[site] extraNav` to append extra links without repeating the defaults, `[site] socialLinks` to add icons alongside the GitHub link, or `[[site.nav]]` to replace the navbar completely.
 
 ## The guides sidebar
 
@@ -167,7 +168,7 @@ If the folder has an `index.md`, you can set `sidebar_position`, `collapsed`, an
 
 ## Styling
 
-LuauDocs uses a Material 3 theme over VitePress with bundled [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex). `init` creates `.luaudocs/custom.css`, which loads after the default theme on every page. Changing `--vp-c-brand-1` automatically rethemes your surfaces, active sidebar pills, badges, and focus rings, and you can override any [VitePress theme variable](https://vitepress.dev/guide/extending-default-theme). Delete `custom.css` if you don't need custom styles.
+LuauDocs uses a Material 3 Expressive theme over VitePress with bundled [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex). For most sites, setting `[site] accent = "#0077d4"` (and optionally `heroGradient`) in `luaudocs.toml` is enough — LuauDocs automatically derives WCAG AA light and dark brand tokens, tonal surfaces, active pills, badges, and focus rings via `oklch`. For deeper customization, edit `.luaudocs/custom.css` (which loads after the default theme and generated accent tokens) or delete it if you don't need custom styles.
 
 ### The code font
 
