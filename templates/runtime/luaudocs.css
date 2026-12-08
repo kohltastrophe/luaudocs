@@ -4,6 +4,10 @@
  * content layers. User styling belongs in `<docs>/custom.css`, which imports
  * after this stylesheet and overrides any token or rule here. */
 @import "./tokens.css";
-@import "./chrome.css";
+@import "./transitions.css";
+@import "./navbar.css";
+@import "./sidebar.css";
+@import "./local-nav.css";
+@import "./sections.css";
 @import "./content.css";
 @import "./tree.css";

@@ -238,7 +238,7 @@ describe("frames", () => {
 			'<div class="luaudocs-frame">\n' +
 				'<div class="luaudocs-frame-label">\n\n' +
 				"[Generated reference" +
-				'<span class="luaudocs-frame-arrow">&#8594;</span>](/api/Flux#state-1)' +
+				'<span class="luaudocs-frame-arrow" aria-hidden="true"></span>](/api/Flux#state-1)' +
 				"\n\n</div>\n" +
 				"\nBody.\n\n</div>",
 		);

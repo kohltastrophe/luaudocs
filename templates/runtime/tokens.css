@@ -10,8 +10,17 @@
 	font-display: swap;
 	src: url("./GoogleSansFlex-VF.woff2") format("woff2");
 	unicode-range:
-		U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-2019, U+201C-201D, U+2022, U+2026,
-		U+2039-203A, U+2190, U+2192, U+2197;
+		U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-2019, U+201C-201D, U+2022, U+2026, U+2039-203A;
+}
+@font-face {
+	font-family: "Google Sans Flex Fallback";
+	src:
+		local("Arial"), local("Liberation Sans"), local("Helvetica Neue"), local("Roboto"),
+		local("DejaVu Sans");
+	size-adjust: 102%;
+	ascent-override: 94.7%;
+	descent-override: 28%;
+	line-gap-override: 0%;
 }
 @font-face {
 	font-family: "Fira Code VF";
@@ -19,6 +28,16 @@
 	font-style: normal;
 	font-display: swap;
 	src: url("./FiraCode-VF.woff2") format("woff2");
+}
+@font-face {
+	font-family: "Fira Code Fallback";
+	src:
+		local("Menlo"), local("Consolas"), local("Liberation Mono"), local("DejaVu Sans Mono"),
+		local("Courier New");
+	size-adjust: 102.5%;
+	ascent-override: 90%;
+	descent-override: 30%;
+	line-gap-override: 0%;
 }
 @property --m3-btn-radius {
 	syntax: "<length>";
@@ -39,6 +58,7 @@ html,
 .VPSidebar,
 .VPDoc .aside .aside-container,
 .VPLocalNavOutlineDropdown .items,
+.VPLocalNavOutlineDropdown .outline,
 .VPLocalSearchBox .shell .results,
 .vp-doc table,
 .vp-doc div[class*="language-"] pre {
@@ -48,12 +68,12 @@ html,
 
 :root {
 	--vp-font-family-base:
-		"Google Sans Flex", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans",
-		Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
-		"Noto Color Emoji";
+		"Google Sans Flex", "Google Sans Flex Fallback", -apple-system, BlinkMacSystemFont,
+		"Segoe UI", Roboto, "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji",
+		"Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 	--vp-font-family-mono:
-		"Fira Code VF", ui-monospace, "SF Mono", "Menlo", "Monaco", "Consolas", "Liberation Mono",
-		"Courier New", monospace;
+		"Fira Code VF", "Fira Code Fallback", ui-monospace, "SF Mono", "Menlo", "Monaco",
+		"Consolas", "Liberation Mono", "Courier New", monospace;
 	font-variant-ligatures: contextual;
 
 	/* Variable axes & active M3E type scale */
@@ -98,23 +118,32 @@ html,
 	--m3-shape-xl: 28px;
 	--m3-shape-full: 9999px;
 	--m3-shape-pill: 24px;
+	--m3-shape-pill-md: 22px;
 	--m3-shape-pill-sm: 20px;
 	--m3-shape-pill-xs: 16px;
 	--m3-state-hover: 8%;
+	--m3-state-focus: 10%;
 	--m3-state-press: 10%;
 	--m3-focus-width: 3px;
 	--m3-focus-offset: 2px;
 	--m3-spring-fast-spatial: cubic-bezier(0.38, 1.38, 0.56, 1);
 	--m3-spring-default-spatial: cubic-bezier(0.38, 1.12, 0.22, 1);
+	--m3-spring-slow-spatial: cubic-bezier(0.38, 1.12, 0.22, 1);
 	--m3-spring-fast-effects: cubic-bezier(0.2, 0, 0, 1);
 	--m3-spring-default-effects: cubic-bezier(0.2, 0, 0, 1);
+	--m3-spring-slow-effects: cubic-bezier(0.2, 0, 0, 1);
+	--m3-ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+	--m3-ease-reveal: cubic-bezier(0.32, 0, 0.16, 1);
 	--m3-dur-effects-fast: 0.15s;
 	--m3-dur-effects: 0.22s;
+	--m3-dur-effects-slow: 0.3s;
 	--m3-dur-spatial-fast: 0.35s;
-	--m3-dur-spatial: 0.5s;
+	--m3-dur-spatial: 0.42s;
+	--m3-dur-spatial-slow: 0.58s;
 	--m3-t-fx-fast: var(--m3-dur-effects-fast) var(--m3-spring-fast-effects);
 	--m3-t-fx: var(--m3-dur-effects) var(--m3-spring-default-effects);
 	--m3-t-sp-fast: var(--m3-dur-spatial-fast) var(--m3-spring-fast-spatial);
+	--m3-t-sp: var(--m3-dur-spatial) var(--m3-spring-default-spatial);
 	--m3-tr-color: background-color var(--m3-t-fx-fast), color var(--m3-t-fx-fast);
 	--m3-tr-surface: background-color var(--m3-t-fx-fast), border-radius var(--m3-t-sp-fast);
 	--m3-tr-chip: var(--m3-tr-color), --m3-btn-radius var(--m3-t-sp-fast);
@@ -137,7 +166,7 @@ html,
 	--m3-surface-highest: color-mix(in oklab, var(--m3-seed) 6.5%, #dbdee4);
 	--vp-c-text-1: #11141c;
 	--vp-c-text-2: #464e62;
-	--vp-c-text-3: #636c82;
+	--vp-c-text-3: #576075;
 	--m3-primary: var(--vp-c-brand-3);
 	--m3-on-primary: #ffffff;
 	--m3-primary-container: color-mix(in oklab, var(--vp-c-brand-1) 14%, var(--m3-surface));
@@ -241,14 +270,16 @@ html,
 		var(--m3-primary)
 	);
 	--vp-button-brand-active-text: var(--m3-on-primary);
-	--vp-button-alt-bg: var(--m3-surface-high);
-	--vp-button-alt-text: var(--vp-c-text-1);
-	--vp-button-alt-hover-bg: var(--m3-hover-high);
+	--vp-button-alt-bg: var(--m3-secondary-container);
+	--vp-button-alt-text: var(--m3-on-secondary-container);
+	--vp-button-alt-hover-bg: var(--m3-hover-sec);
+	--vp-button-alt-hover-text: var(--m3-on-secondary-container);
 	--vp-button-alt-active-bg: color-mix(
 		in oklab,
-		var(--vp-c-text-1) var(--m3-state-press),
-		var(--m3-surface-highest)
+		var(--m3-on-secondary-container) var(--m3-state-press),
+		var(--m3-secondary-container)
 	);
+	--vp-button-alt-active-text: var(--m3-on-secondary-container);
 	--vp-input-border-color: transparent;
 	--vp-input-bg-color: var(--m3-surface-high);
 	--vp-input-switch-bg-color: var(--m3-surface-highest);
@@ -267,7 +298,7 @@ html,
 	--m3-surface-highest: color-mix(in oklab, var(--m3-seed) 8%, #282c34);
 	--vp-c-text-1: #eef1f8;
 	--vp-c-text-2: #9ea8be;
-	--vp-c-text-3: #7b849b;
+	--vp-c-text-3: #8993aa;
 	--m3-primary: var(--vp-c-brand-1);
 	--m3-on-primary: color-mix(in oklab, var(--vp-c-brand-1) 24%, #060911);
 	--m3-primary-container: color-mix(
@@ -312,10 +343,16 @@ html,
 :root,
 .dark {
 	--m3-hover-tint: color-mix(in oklab, var(--vp-c-text-1) var(--m3-state-hover), transparent);
+	--m3-focus-tint: color-mix(in oklab, var(--vp-c-text-1) var(--m3-state-focus), transparent);
 	--m3-press-tint: color-mix(in oklab, var(--vp-c-text-1) var(--m3-state-press), transparent);
 	--m3-hover-container: color-mix(
 		in oklab,
 		var(--vp-c-text-1) var(--m3-state-hover),
+		var(--m3-surface-container)
+	);
+	--m3-focus-container: color-mix(
+		in oklab,
+		var(--vp-c-text-1) var(--m3-state-focus),
 		var(--m3-surface-container)
 	);
 	--m3-hover-high: color-mix(
@@ -323,9 +360,19 @@ html,
 		var(--vp-c-text-1) var(--m3-state-hover),
 		var(--m3-surface-high)
 	);
+	--m3-focus-high: color-mix(
+		in oklab,
+		var(--vp-c-text-1) var(--m3-state-focus),
+		var(--m3-surface-high)
+	);
 	--m3-hover-highest: color-mix(
 		in oklab,
 		var(--vp-c-text-1) var(--m3-state-hover),
+		var(--m3-surface-highest)
+	);
+	--m3-focus-highest: color-mix(
+		in oklab,
+		var(--vp-c-text-1) var(--m3-state-focus),
 		var(--m3-surface-highest)
 	);
 	--m3-hover-on-primary: color-mix(
@@ -333,9 +380,19 @@ html,
 		var(--m3-on-primary) var(--m3-state-hover),
 		var(--m3-primary)
 	);
+	--m3-focus-on-primary: color-mix(
+		in oklab,
+		var(--m3-on-primary) var(--m3-state-focus),
+		var(--m3-primary)
+	);
 	--m3-hover-prim: color-mix(
 		in oklab,
 		var(--m3-on-primary-container) var(--m3-state-hover),
+		var(--m3-primary-container)
+	);
+	--m3-focus-prim: color-mix(
+		in oklab,
+		var(--m3-on-primary-container) var(--m3-state-focus),
 		var(--m3-primary-container)
 	);
 	--m3-hover-sec: color-mix(
@@ -343,101 +400,177 @@ html,
 		var(--m3-on-secondary-container) var(--m3-state-hover),
 		var(--m3-secondary-container)
 	);
+	--m3-focus-sec: color-mix(
+		in oklab,
+		var(--m3-on-secondary-container) var(--m3-state-focus),
+		var(--m3-secondary-container)
+	);
 }
 
-/* Perceptual OKLCH contrast-safe container roles */
+/* Perceptual OKLCH contrast-safe container roles (fallback when accent.css is absent) */
 @supports (color: oklch(from white l c h)) {
 	:root {
-		--m3-primary-container: oklch(from var(--vp-c-brand-1) 0.92 min(c, 0.055) h);
-		--m3-on-primary-container: oklch(from var(--vp-c-brand-1) 0.3 min(c, 0.14) h);
-		--m3-secondary-container: oklch(from var(--vp-c-brand-1) 0.9 min(c, 0.04) h);
-		--m3-on-secondary-container: oklch(from var(--vp-c-brand-1) 0.28 min(c, 0.1) h);
+		--m3-primary-container: oklch(from var(--vp-c-brand-1) 0.905 min(c * 0.42, 0.075) h);
+		--m3-on-primary-container: oklch(from var(--vp-c-brand-1) 0.3 min(c * 0.78, 0.14) h);
+		--m3-secondary-container: oklch(from var(--vp-c-brand-1) 0.892 min(c * 0.16, 0.03) h);
+		--m3-on-secondary-container: oklch(from var(--vp-c-brand-1) 0.25 min(c * 0.24, 0.048) h);
 	}
 	.dark {
-		--m3-primary: oklch(from var(--vp-c-brand-1) max(l, 0.76) min(c, 0.16) h);
-		--m3-on-primary: oklch(from var(--vp-c-brand-1) 0.2 min(c, 0.07) h);
-		--m3-primary-container: oklch(from var(--vp-c-brand-1) 0.29 min(c, 0.085) h);
-		--m3-on-primary-container: oklch(from var(--vp-c-brand-1) 0.91 min(c, 0.075) h);
-		--m3-secondary-container: oklch(from var(--vp-c-brand-1) 0.27 min(c, 0.055) h);
-		--m3-on-secondary-container: oklch(from var(--vp-c-brand-1) 0.92 min(c, 0.05) h);
+		--m3-primary: oklch(from var(--vp-c-brand-1) max(l, 0.62) c h);
+		--m3-on-primary: oklch(from var(--vp-c-brand-1) 0.14 min(c * 0.25, 0.042) h);
+		--m3-primary-container: oklch(from var(--vp-c-brand-1) 0.3 min(c * 0.54, 0.105) h);
+		--m3-on-primary-container: oklch(from var(--vp-c-brand-1) 0.91 min(c * 0.42, 0.08) h);
+		--m3-secondary-container: oklch(from var(--vp-c-brand-1) 0.285 min(c * 0.22, 0.04) h);
+		--m3-on-secondary-container: oklch(from var(--vp-c-brand-1) 0.91 min(c * 0.2, 0.038) h);
 	}
 }
 
-/* Canonical M3E MotionScheme.expressive() spring curves */
+/* Canonical M3E MotionScheme.expressive() spring curves (high-precision exact solutions) */
 @supports (transition-timing-function: linear(0, 1)) {
 	:root {
 		--m3-spring-fast-spatial: linear(
 			0,
-			0.147 6.2%,
+			0.072 4.167%,
+			0.238 8.333%,
 			0.44 12.5%,
-			0.726 18.8%,
+			0.638 16.667%,
+			0.806 20.833%,
 			0.934 25%,
-			1.05 31.2%,
+			1.021 29.167%,
+			1.071 33.333%,
 			1.092 37.5%,
-			1.088 43.8%,
+			1.093 41.667%,
+			1.081 45.833%,
 			1.063 50%,
-			1.035 56.2%,
+			1.044 54.167%,
+			1.026 58.333%,
 			1.012 62.5%,
-			0.998 68.8%,
+			1.002 66.667%,
+			0.995 70.833%,
 			0.992 75%,
-			0.991 81.2%,
+			0.991 79.167%,
+			0.992 83.333%,
 			0.993 87.5%,
-			0.996 93.8%,
+			0.995 91.667%,
+			0.997 95.833%,
 			1
 		);
 		--m3-spring-default-spatial: linear(
 			0,
-			0.134 6.2%,
-			0.383 12.5%,
-			0.619 18.8%,
-			0.796 25%,
-			0.909 31.2%,
-			0.973 37.5%,
-			1.003 43.8%,
-			1.014 50%,
-			1.015 56.2%,
-			1.012 62.5%,
-			1.008 68.8%,
-			1.005 75%,
-			1.002 81.2%,
-			1.001 87.5%,
-			1 93.8%,
+			0.048 4.167%,
+			0.161 8.333%,
+			0.301 12.5%,
+			0.444 16.667%,
+			0.576 20.833%,
+			0.69 25%,
+			0.784 29.167%,
+			0.858 33.333%,
+			0.913 37.5%,
+			0.953 41.667%,
+			0.98 45.833%,
+			0.997 50%,
+			1.008 54.167%,
+			1.013 58.333%,
+			1.015 62.5%,
+			1.015 66.667%,
+			1.013 70.833%,
+			1.011 75%,
+			1.009 79.167%,
+			1.007 83.333%,
+			1.005 87.5%,
+			1.004 91.667%,
+			1.003 95.833%,
+			1
+		);
+		--m3-spring-slow-spatial: linear(
+			0,
+			0.049 4.167%,
+			0.162 8.333%,
+			0.302 12.5%,
+			0.445 16.667%,
+			0.577 20.833%,
+			0.692 25%,
+			0.785 29.167%,
+			0.859 33.333%,
+			0.914 37.5%,
+			0.953 41.667%,
+			0.98 45.833%,
+			0.998 50%,
+			1.008 54.167%,
+			1.013 58.333%,
+			1.015 62.5%,
+			1.015 66.667%,
+			1.013 70.833%,
+			1.011 75%,
+			1.009 79.167%,
+			1.007 83.333%,
+			1.005 87.5%,
+			1.004 91.667%,
+			1.002 95.833%,
 			1
 		);
 		--m3-spring-fast-effects: linear(
 			0,
-			0.181 8.3%,
-			0.456 16.7%,
+			0.115 6.25%,
+			0.321 12.5%,
+			0.517 18.75%,
 			0.672 25%,
-			0.813 33.3%,
-			0.897 41.7%,
+			0.784 31.25%,
+			0.861 37.5%,
+			0.912 43.75%,
 			0.945 50%,
-			0.971 58.3%,
-			0.985 66.7%,
+			0.966 56.25%,
+			0.979 62.5%,
+			0.987 68.75%,
 			0.992 75%,
-			0.996 83.3%,
-			0.998 91.7%,
+			0.995 81.25%,
+			0.997 87.5%,
+			0.998 93.75%,
 			1
 		);
 		--m3-spring-default-effects: linear(
 			0,
-			0.167 8.3%,
-			0.431 16.7%,
+			0.106 6.25%,
+			0.301 12.5%,
+			0.491 18.75%,
 			0.645 25%,
-			0.791 33.3%,
-			0.881 41.7%,
+			0.76 31.25%,
+			0.841 37.5%,
+			0.897 43.75%,
 			0.934 50%,
-			0.964 58.3%,
-			0.981 66.7%,
+			0.958 56.25%,
+			0.973 62.5%,
+			0.983 68.75%,
 			0.99 75%,
-			0.995 83.3%,
-			0.997 91.7%,
+			0.994 81.25%,
+			0.996 87.5%,
+			0.998 93.75%,
+			1
+		);
+		--m3-spring-slow-effects: linear(
+			0,
+			0.1 6.25%,
+			0.287 12.5%,
+			0.472 18.75%,
+			0.626 25%,
+			0.742 31.25%,
+			0.826 37.5%,
+			0.885 43.75%,
+			0.925 50%,
+			0.951 56.25%,
+			0.969 62.5%,
+			0.98 68.75%,
+			0.987 75%,
+			0.992 81.25%,
+			0.995 87.5%,
+			0.997 93.75%,
 			1
 		);
 	}
 }
 
 body {
+	font-weight: var(--m3-wt-regular);
 	font-optical-sizing: auto;
 	font-variation-settings:
 		"ROND" var(--m3-rond-body),
@@ -452,15 +585,4 @@ body {
 :focus-visible {
 	outline: var(--m3-focus-width) solid var(--vp-c-brand-1);
 	outline-offset: var(--m3-focus-offset);
-}
-::view-transition-old(root),
-::view-transition-new(root) {
-	animation: none;
-	mix-blend-mode: normal;
-}
-::view-transition-old(root) {
-	z-index: 1;
-}
-::view-transition-new(root) {
-	z-index: 9999;
 }

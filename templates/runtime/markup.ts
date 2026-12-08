@@ -348,7 +348,7 @@ function rewriteFrames(masked: string, mark: string): string {
 			caption =
 				link === undefined || !isSafeHref(link)
 					? `<div class="luaudocs-frame-label">${escapeVue(escapeHtml(label))}</div>\n`
-					: `<div class="luaudocs-frame-label"${label.includes("{{") ? " v-pre" : ""}>\n\n[${escapeMarkdown(label)}<span class="luaudocs-frame-arrow">&#8594;</span>](${linkDestination(link)})\n\n</div>\n`;
+					: `<div class="luaudocs-frame-label"${label.includes("{{") ? " v-pre" : ""}>\n\n[${escapeMarkdown(label)}<span class="luaudocs-frame-arrow" aria-hidden="true"></span>](${linkDestination(link)})\n\n</div>\n`;
 		}
 		const content = body.trim();
 		return `<div class="luaudocs-frame">\n${caption}\n${content}${closeGap(content, mark)}</div>`;
