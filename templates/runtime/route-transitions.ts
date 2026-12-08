@@ -5,9 +5,12 @@
 import { nextTick } from "vue";
 import {
 	defaultTransitionHost,
+	hasActiveViewTransition,
 	isExpectedTransitionError,
 	readStickyTopBottom,
 	setViewTransitionAttrs,
+	skipActiveViewTransition,
+	trackActiveViewTransition,
 	type RectElementLike,
 	type TransitionDocument,
 	type TransitionHost,
@@ -208,6 +211,7 @@ export function installRouteTransitions(
 	let pendingHint: { kind: "forward" | "backward"; to: string } | null = null;
 	let fromPopstate = false;
 	let pendingFinish: (() => void) | null = null;
+	let pendingTarget: string | null = null;
 	let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 	let fromHasSidebar: boolean | null = null;
 	let fromSidebarKey = "";
@@ -215,10 +219,21 @@ export function installRouteTransitions(
 	let fromScrollY = 0;
 	let fromContentTop: number | null = null;
 	let pendingFlip: PendingFlip | null = null;
+	let activeFlip: PendingFlip | null = null;
+	let transitionSeq = 0;
+	let pointerDownDuringTransition = false;
+	let replayingClick = false;
 
-	const cancelPendingFlip = () => {
+	const cancelFlip = () => {
 		pendingFlip?.cancel();
 		pendingFlip = null;
+		activeFlip?.cancel();
+		activeFlip = null;
+	};
+
+	const skipActiveTransition = () => {
+		cancelFlip();
+		skipActiveViewTransition(doc);
 	};
 
 	const activeSidebarLink = () =>
@@ -230,6 +245,7 @@ export function installRouteTransitions(
 			(win.clearTimeout ?? clearTimeout)(pendingTimer);
 			pendingTimer = undefined;
 		}
+		pendingTarget = null;
 		if (pendingFinish) {
 			const done = pendingFinish;
 			pendingFinish = null;
@@ -237,9 +253,28 @@ export function installRouteTransitions(
 		}
 	};
 
+	const onPointerDown = () => {
+		pointerDownDuringTransition = hasActiveViewTransition(doc);
+	};
+
 	const onClick = (event: unknown) => {
-		const target = (event as { target?: { closest?: (sel: string) => unknown } } | null)
-			?.target;
+		const ev = event as {
+			target?: { closest?: (sel: string) => unknown } | null;
+			button?: number;
+			defaultPrevented?: boolean;
+			ctrlKey?: boolean;
+			shiftKey?: boolean;
+			altKey?: boolean;
+			metaKey?: boolean;
+			clientX?: number;
+			clientY?: number;
+		} | null;
+
+		const wasInterrupted =
+			!replayingClick && (hasActiveViewTransition(doc) || pointerDownDuringTransition);
+		pointerDownDuringTransition = false;
+
+		const target = ev?.target ?? null;
 		const anchor = target?.closest?.("a") as
 			| {
 					classList?: { contains?: (cls: string) => boolean };
@@ -247,6 +282,41 @@ export function installRouteTransitions(
 			  }
 			| null
 			| undefined;
+
+		// Elements participating in a View Transition skip DOM hit-testing, so a
+		// click during an active transition lands on `<html>`. Skip the transition
+		// and replay the click on the real underlying link or control immediately.
+		if (
+			wasInterrupted &&
+			!anchor &&
+			!target?.closest?.("button, summary, input, select, textarea, [role='button']") &&
+			!ev?.defaultPrevented &&
+			(ev?.button === undefined || ev.button === 0) &&
+			!ev?.ctrlKey &&
+			!ev?.shiftKey &&
+			!ev?.altKey &&
+			!ev?.metaKey &&
+			typeof ev?.clientX === "number" &&
+			typeof ev?.clientY === "number" &&
+			(ev.clientX !== 0 || ev.clientY !== 0) &&
+			doc.elementFromPoint
+		) {
+			skipActiveTransition();
+			const hit = doc.elementFromPoint(ev.clientX, ev.clientY) as
+				{ closest?: (sel: string) => unknown } | null | undefined;
+			const interactive = hit?.closest?.("a[href], button, summary, [role='button']") as
+				{ click?: () => void } | null | undefined;
+			if (interactive?.click) {
+				replayingClick = true;
+				try {
+					interactive.click();
+				} finally {
+					replayingClick = false;
+				}
+				return;
+			}
+		}
+
 		if (!anchor?.classList?.contains?.("pager-link")) {
 			pendingHint = null;
 			return;
@@ -282,6 +352,7 @@ export function installRouteTransitions(
 		}
 	};
 
+	win.addEventListener?.("pointerdown", onPointerDown, true);
 	win.addEventListener?.("click", onClick, true);
 	win.addEventListener?.("popstate", onPopstate);
 
@@ -301,10 +372,18 @@ export function installRouteTransitions(
 			currentPath === null ||
 			nextPath === currentPath
 		) {
+			transitionSeq += 1;
+			skipActiveTransition();
+			cancelFlip();
 			clearPendingFinish();
 			pendingHint = null;
 			return;
 		}
+
+		const mySeq = ++transitionSeq;
+		skipActiveTransition();
+		cancelFlip();
+		clearPendingFinish();
 
 		const hint = pendingHint && pendingHint.to === nextPath ? pendingHint.kind : null;
 		pendingHint = null;
@@ -331,9 +410,7 @@ export function installRouteTransitions(
 		fromPillTop = sameSidebar
 			? (activeSidebarLink()?.getBoundingClientRect?.().top ?? null)
 			: null;
-		cancelPendingFlip();
 
-		clearPendingFinish();
 		const clearAttr = setViewTransitionAttrs(doc, {
 			"data-vt": vtType,
 			"data-vt-layout": "same",
@@ -359,6 +436,7 @@ export function installRouteTransitions(
 			() =>
 				new Promise<void>((resolve) => {
 					pendingFinish = resolve;
+					pendingTarget = nextPath;
 					pendingTimer = (win.setTimeout ?? setTimeout)(
 						clearPendingFinish,
 						isDev ? 500 : 250,
@@ -366,25 +444,34 @@ export function installRouteTransitions(
 					markSnapshotReady();
 				}),
 		);
+		const releaseTransition = trackActiveViewTransition(doc, transition, clearAttr);
 
 		void transition.ready.then(
 			() => {
+				if (transitionSeq !== mySeq) return;
 				const flip = pendingFlip;
 				pendingFlip = null;
+				activeFlip = flip;
 				flip?.play();
 			},
 			(error: unknown) => {
-				cancelPendingFlip();
 				markSnapshotReady();
-				clearPendingFinish();
-				clearAttr();
+				if (transitionSeq === mySeq) {
+					cancelFlip();
+					clearPendingFinish();
+				}
+				releaseTransition();
 				if (!isExpectedTransitionError(error)) throw error;
 			},
 		);
+		const onFinish = () => {
+			if (transitionSeq === mySeq) activeFlip = null;
+			releaseTransition();
+		};
 		if (transition.finished) {
-			void transition.finished.catch(() => {}).finally(clearAttr);
+			void transition.finished.catch(() => {}).finally(onFinish);
 		} else {
-			void transition.ready.then(clearAttr, clearAttr);
+			void transition.ready.then(onFinish, onFinish);
 		}
 
 		await snapshotReady;
@@ -400,13 +487,16 @@ export function installRouteTransitions(
 
 	router.onAfterPageLoad = async (to: string) => {
 		await prevAfterPageLoad?.(to);
-		if (pendingFinish) return;
+		if (pendingFinish && pendingTarget === normalizeRoutePath(to)) return;
 		await beginTransition(to);
 	};
 
 	router.onAfterRouteChange = async (to: string) => {
 		await prevAfterRouteChange?.(to);
 		const nextPath = normalizeRoutePath(to);
+		if (pendingFinish && pendingTarget !== null && pendingTarget !== nextPath) {
+			return;
+		}
 		if (!fromPopstate && nextPath !== currentPath) {
 			historyStack.splice(historyIndex + 1);
 			historyStack.push(nextPath);
@@ -459,8 +549,11 @@ export function installRouteTransitions(
 	};
 
 	return () => {
-		cancelPendingFlip();
+		transitionSeq += 1;
+		pointerDownDuringTransition = false;
+		skipActiveTransition();
 		clearPendingFinish();
+		win.removeEventListener?.("pointerdown", onPointerDown, true);
 		win.removeEventListener?.("click", onClick, true);
 		win.removeEventListener?.("popstate", onPopstate);
 		router.onBeforeRouteChange = prevBeforeRouteChange;

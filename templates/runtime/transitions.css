@@ -22,6 +22,7 @@ html[data-vt] .VPSwitch.VPSwitchAppearance .icon [class^="vpi-"] {
 }
 ::view-transition {
 	background-color: var(--m3-surface);
+	pointer-events: none;
 }
 
 /* Strictly separated M3E Effects (opacity) and Spatial (transform) keyframes */
@@ -374,13 +375,11 @@ html[data-vt="route-backward"]::view-transition-new(root) {
 
 /* Same-sidebar page transitions: root stays live and stationary; only `.VPDoc .content` moves */
 @media (min-width: 960px) {
-	html[data-vt^="route-"][data-vt-sidebar="same"]::view-transition-old(root) {
-		animation: none;
-		opacity: 0;
+	html[data-vt^="route-"][data-vt-sidebar="same"] {
+		view-transition-name: none;
 	}
-	html[data-vt^="route-"][data-vt-sidebar="same"]::view-transition-new(root) {
-		animation: none;
-		opacity: 1;
+	html[data-vt^="route-"][data-vt-sidebar="same"]::view-transition {
+		background-color: transparent;
 	}
 	::view-transition-old(m3-content),
 	::view-transition-new(m3-content) {

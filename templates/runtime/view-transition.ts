@@ -12,6 +12,7 @@ export interface AppearanceClickEvent {
 export interface ViewTransitionLike {
 	ready: Promise<unknown>;
 	finished?: Promise<unknown>;
+	skipTransition?: () => void;
 }
 
 export interface TransitionDocumentElement {
@@ -38,6 +39,7 @@ export interface TransitionDocument {
 	getElementById?: (id: string) => {
 		scrollIntoView?: (options?: { block?: "start" | "center" | "end" | "nearest" }) => void;
 	} | null;
+	elementFromPoint?: (x: number, y: number) => unknown | null;
 }
 
 export interface TransitionWindow {
@@ -84,6 +86,40 @@ export function isExpectedTransitionError(error: unknown): boolean {
 }
 
 let vtSeq = 0;
+
+type ActiveTransitionEntry = {
+	transition: ViewTransitionLike;
+	clearAttrs: () => void;
+};
+
+const activeTransitions = new WeakMap<TransitionDocument, ActiveTransitionEntry>();
+
+export function hasActiveViewTransition(doc: TransitionDocument): boolean {
+	return activeTransitions.has(doc);
+}
+
+export function trackActiveViewTransition(
+	doc: TransitionDocument,
+	transition: ViewTransitionLike,
+	clearAttrs: () => void,
+): () => void {
+	activeTransitions.set(doc, { transition, clearAttrs });
+	return () => {
+		if (activeTransitions.get(doc)?.transition === transition) {
+			activeTransitions.delete(doc);
+		}
+		clearAttrs();
+	};
+}
+
+export function skipActiveViewTransition(doc: TransitionDocument): boolean {
+	const entry = activeTransitions.get(doc);
+	if (!entry) return false;
+	activeTransitions.delete(doc);
+	entry.transition.skipTransition?.();
+	entry.clearAttrs();
+	return true;
+}
 
 export function setViewTransitionAttrs(
 	doc: TransitionDocument,
@@ -148,6 +184,7 @@ export async function runAppearanceTransition(
 			?.getPropertyValue?.("--m3-ease-reveal")
 			?.trim() || "cubic-bezier(0.32, 0, 0.16, 1)";
 
+	skipActiveViewTransition(doc);
 	const clearAttr = setViewTransitionAttrs(doc, {
 		"data-vt": "appearance",
 		"data-vt-layout": null,
@@ -157,14 +194,15 @@ export async function runAppearanceTransition(
 		toggle();
 		await nextTick();
 	});
+	const releaseTransition = trackActiveViewTransition(doc, transition, clearAttr);
 	if (transition.finished) {
-		void transition.finished.catch(() => {}).finally(clearAttr);
+		void transition.finished.catch(() => {}).finally(releaseTransition);
 	}
 
 	try {
 		await transition.ready;
 	} catch (error: unknown) {
-		clearAttr();
+		releaseTransition();
 		if (isExpectedTransitionError(error)) return;
 		throw error;
 	}
@@ -177,5 +215,5 @@ export async function runAppearanceTransition(
 			pseudoElement: "::view-transition-new(root)",
 		},
 	);
-	if (!transition.finished) clearAttr();
+	if (!transition.finished) releaseTransition();
 }

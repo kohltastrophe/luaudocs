@@ -4,12 +4,15 @@
  * Shared Axis X vs Fade Through classification, popstate history tracking,
  * pager click hints, WAAPI sidebar pill FLIP, hash clipping, and error recovery.
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	classifyRouteTransition,
 	computeContentClipTop,
 	installRouteTransitions,
 	normalizeRoutePath,
+	runAppearanceTransition,
 	type RouterLike,
 } from "../../templates/runtime/layout";
 
@@ -828,5 +831,302 @@ describe("installRouteTransitions", () => {
 		expect(styleProps.has("--m3-vt-old-y")).toBe(false);
 		expect(styleProps.has("--m3-vt-new-clip-top")).toBe(false);
 		dispose();
+	});
+
+	it("replays mid-transition clicks on underlying links/buttons (route & appearance) and skips safely", async () => {
+		const attrs = new Map<string, string>();
+		const listeners = new Map<string, Set<(event: unknown) => void>>();
+		const skipped: string[] = [];
+		const replayed: string[] = [];
+		const finishQueue: Array<() => void> = [];
+		let hitEl: { closest?: (sel: string) => unknown } | null = null;
+
+		const router: RouterLike = { route: { path: "/guide/getting-started" } };
+		const doc = {
+			documentElement: {
+				getAttribute: (k: string) => attrs.get(k) ?? null,
+				setAttribute: (k: string, v: string) => {
+					attrs.set(k, v);
+				},
+				removeAttribute: (k: string) => {
+					attrs.delete(k);
+				},
+			},
+			elementFromPoint: () => hitEl,
+			startViewTransition: (cb: () => void | Promise<void>) => {
+				const kind = attrs.get("data-vt") ?? "unknown";
+				void cb();
+				const finished = new Promise<void>((resolve) => {
+					finishQueue.push(resolve);
+				});
+				return {
+					ready: Promise.resolve(),
+					finished,
+					skipTransition: () => {
+						skipped.push(kind);
+					},
+				};
+			},
+		};
+		const win = {
+			innerWidth: 1280,
+			innerHeight: 800,
+			location: { pathname: "/guide/getting-started" },
+			matchMedia: () => ({ matches: false }),
+			addEventListener: (type: string, fn: (event: unknown) => void) => {
+				if (!listeners.has(type)) listeners.set(type, new Set());
+				listeners.get(type)!.add(fn);
+			},
+			removeEventListener: (type: string, fn: (event: unknown) => void) => {
+				listeners.get(type)?.delete(fn);
+			},
+		};
+		const fire = (type: string, ev: unknown = {}) => {
+			for (const fn of listeners.get(type) ?? []) fn(ev);
+		};
+		const makeAnchorHit = (label: string) => {
+			const anchor = {
+				click: () => {
+					replayed.push(label);
+					// Simulate re-entrant click bubbling through the window capture listener
+					fire("click", {
+						target: { closest: (sel: string) => (sel === "a" ? anchor : null) },
+						button: 0,
+						clientX: 100,
+						clientY: 30,
+					});
+				},
+			};
+			return { closest: (sel: string) => (sel.includes("a[href]") ? anchor : null) };
+		};
+
+		const dispose = installRouteTransitions(router, { document: doc, window: win });
+
+		// 1. Active route transition: click lands on <html> -> skips transition and clicks underlying link
+		await router.onAfterPageLoad!("/api/");
+		await router.onAfterRouteChange!("/api/");
+		expect(attrs.get("data-vt")).toBe("route-fade");
+		hitEl = makeAnchorHit("changelog");
+		fire("pointerdown");
+		fire("click", {
+			target: { closest: () => null },
+			button: 0,
+			clientX: 1032,
+			clientY: 32,
+		});
+		expect(skipped).toEqual(["route-fade"]);
+		expect(attrs.has("data-vt")).toBe(false);
+		expect(replayed).toEqual(["changelog"]);
+
+		// 2. Modifier click, keyboard (0,0) click, and non-interactive hit are NOT replayed
+		await router.onAfterPageLoad!("/changelog");
+		await router.onAfterRouteChange!("/changelog");
+		fire("click", {
+			target: { closest: () => null },
+			button: 0,
+			ctrlKey: true,
+			clientX: 200,
+			clientY: 32,
+		});
+		fire("click", {
+			target: { closest: () => null },
+			button: 0,
+			clientX: 0,
+			clientY: 0,
+		});
+		expect(replayed).toEqual(["changelog"]);
+		hitEl = { closest: () => null };
+		fire("click", {
+			target: { closest: () => null },
+			button: 0,
+			clientX: 200,
+			clientY: 32,
+		});
+		expect(skipped).toEqual(["route-fade", "route-fade"]);
+		expect(replayed).toEqual(["changelog"]);
+
+		// 3. pointerdown occurred during transition, transition finished before mouseup/click
+		await router.onAfterPageLoad!("/guide/getting-started");
+		await router.onAfterRouteChange!("/guide/getting-started");
+		fire("pointerdown");
+		finishQueue.pop()!();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(attrs.has("data-vt")).toBe(false);
+		hitEl = makeAnchorHit("after-finish");
+		fire("click", {
+			target: { closest: () => null },
+			button: 0,
+			clientX: 150,
+			clientY: 32,
+		});
+		expect(replayed).toEqual(["changelog", "after-finish"]);
+
+		// 4. Active appearance transition is also skipped and click replayed immediately
+		await runAppearanceTransition(
+			() => {},
+			{ clientX: 1120, clientY: 32 },
+			{
+				document: doc,
+				window: win,
+			},
+		);
+		expect(attrs.get("data-vt")).toBe("appearance");
+		hitEl = makeAnchorHit("during-appearance");
+		fire("pointerdown");
+		fire("click", {
+			target: { closest: () => null },
+			button: 0,
+			clientX: 1032,
+			clientY: 32,
+		});
+		expect(skipped.at(-1)).toBe("appearance");
+		expect(replayed.at(-1)).toBe("during-appearance");
+
+		dispose();
+	});
+
+	it("isolates rapid transition interruptions (cancels active flip, ignores stale ready rejection & out-of-order route finish)", async () => {
+		const attrs = new Map<string, string>();
+		const skipped: number[] = [];
+		const flipEvents: string[] = [];
+		let pillTop = 100;
+		let seq = 0;
+
+		type DeferredTransition = {
+			id: number;
+			resolveReady: () => void;
+			rejectReady: (err: unknown) => void;
+			resolveFinished: () => void;
+			updateResolved: boolean;
+		};
+		const transitions: DeferredTransition[] = [];
+		const router: RouterLike = { route: { path: "/guide/a" } };
+
+		const dispose = installRouteTransitions(router, {
+			document: {
+				documentElement: {
+					setAttribute: (k, v) => attrs.set(k, v),
+					removeAttribute: (k) => attrs.delete(k),
+					style: { setProperty: () => {}, removeProperty: () => {} },
+				},
+				querySelector: (sel) => {
+					if (sel === ".VPNavBar.has-sidebar") return {};
+					if (sel === ".VPSidebar .VPSidebarItem.is-active > .item > .link") {
+						const id = seq;
+						return {
+							getBoundingClientRect: () => ({ top: pillTop }),
+							animate: () => ({
+								pause: () => flipEvents.push(`pause:${id}`),
+								play: () => flipEvents.push(`play:${id}`),
+								cancel: () => flipEvents.push(`cancel:${id}`),
+							}),
+						};
+					}
+					return null;
+				},
+				querySelectorAll: () => [
+					{ getAttribute: () => "/guide/a" },
+					{ getAttribute: () => "/guide/b" },
+					{ getAttribute: () => "/guide/c" },
+				],
+				startViewTransition: (cb) => {
+					const id = ++seq;
+					let resolveReady!: () => void;
+					let rejectReady!: (err: unknown) => void;
+					let resolveFinished!: () => void;
+					const entry: DeferredTransition = {
+						id,
+						resolveReady,
+						rejectReady,
+						resolveFinished,
+						updateResolved: false,
+					};
+					const ready = new Promise<void>((res, rej) => {
+						entry.resolveReady = res;
+						entry.rejectReady = rej;
+					});
+					const finished = new Promise<void>((res) => {
+						entry.resolveFinished = res;
+					});
+					void Promise.resolve(cb()).then(() => {
+						entry.updateResolved = true;
+					});
+					transitions.push(entry);
+					return {
+						ready,
+						finished,
+						skipTransition: () => {
+							skipped.push(id);
+						},
+					};
+				},
+			},
+			window: {
+				innerWidth: 1280,
+				innerHeight: 800,
+				location: { pathname: "/guide/a" },
+				matchMedia: () => ({ matches: false }),
+			},
+		});
+
+		const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+
+		// Transition #1 plays its sidebar pill FLIP, then Transition #2 interrupts it mid-animation
+		await router.onAfterPageLoad!("/guide/b");
+		pillTop = 140;
+		await router.onAfterRouteChange!("/guide/b");
+		transitions[0]!.resolveReady();
+		await flush();
+		expect(flipEvents).toContain("play:1");
+
+		// Start Transition #2 before Transition #1 finishes -> skips #1 and cancels active flip #1
+		await router.onAfterPageLoad!("/guide/c");
+		expect(skipped).toEqual([1]);
+		expect(flipEvents).toContain("cancel:1");
+
+		// Start Transition #3 before Transition #2 finishes loading -> onAfterPageLoad is NOT skipped for a different target
+		await router.onAfterPageLoad!("/guide/a");
+		expect(transitions).toHaveLength(3);
+		expect(skipped).toEqual([1, 2]);
+
+		// Stale out-of-order onAfterRouteChange for /guide/c must NOT close Transition #3's pendingFinish
+		await router.onAfterRouteChange!("/guide/c");
+		await flush();
+		expect(transitions[2]!.updateResolved).toBe(false);
+
+		// Stale AbortError from Transition #2's ready promise must NOT cancel/resolve Transition #3
+		const abortErr = new Error("aborted");
+		abortErr.name = "AbortError";
+		transitions[1]!.rejectReady(abortErr);
+		await flush();
+		expect(transitions[2]!.updateResolved).toBe(false);
+
+		// Completing Transition #3 resolves cleanly and plays its FLIP
+		pillTop = 100;
+		await router.onAfterRouteChange!("/guide/a");
+		await flush();
+		expect(transitions[2]!.updateResolved).toBe(true);
+		transitions[2]!.resolveReady();
+		await flush();
+		expect(flipEvents).toContain("play:3");
+
+		// dispose() skips any active transition cleanly
+		dispose();
+		expect(skipped).toEqual([1, 2, 3]);
+		expect(flipEvents).toContain("cancel:3");
+	});
+
+	it("keeps ::view-transition non-blocking and opts same-sidebar root out of snapshot capture in transitions.css", () => {
+		const css = readFileSync(
+			resolve(import.meta.dirname, "../../templates/runtime/transitions.css"),
+			"utf8",
+		);
+		expect(css).toMatch(/::view-transition\s*\{[^}]*pointer-events:\s*none;/);
+		expect(css).toMatch(
+			/html\[data-vt\^="route-"\]\[data-vt-sidebar="same"\]\s*\{\s*view-transition-name:\s*none;/,
+		);
+		expect(css).toMatch(
+			/html\[data-vt\^="route-"\]\[data-vt-sidebar="same"\]::view-transition\s*\{\s*background-color:\s*transparent;/,
+		);
 	});
 });
