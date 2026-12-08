@@ -2,6 +2,12 @@
 
 Notable changes to LuauDocs, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html). While the major version is 0, a minor bump may include breaking changes.
 
+## [0.6.2] - 2026-12-08
+
+### Fixed
+
+- Fix outline rail, route transitions, and M3E tokens. ([09dd25d](https://github.com/kohltastrophe/luaudocs/commit/09dd25d92441d46fec6f31e77b34837ad5a44a8f))
+
 ## [0.6.1] - 2026-12-08
 
 ### Fixed
@@ -98,6 +104,7 @@ Notable changes to LuauDocs, newest first. The format follows [Keep a Changelog]
 
 - Add Luau documentation extractor, static site generator, and CLI.
 
+[0.6.2]: https://github.com/kohltastrophe/luaudocs/releases/tag/v0.6.2
 [0.6.1]: https://github.com/kohltastrophe/luaudocs/releases/tag/v0.6.1
 [0.6.0]: https://github.com/kohltastrophe/luaudocs/releases/tag/v0.6.0
 [0.5.0]: https://github.com/kohltastrophe/luaudocs/releases/tag/v0.5.0
