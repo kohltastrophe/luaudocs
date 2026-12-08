@@ -13,6 +13,7 @@ import { formatDocModel } from "./docmodel";
 import { runDev } from "./dev";
 import { initProject } from "./init";
 import { LOCAL_LLMS_FILE, runLocalLlms } from "./llms";
+import { renderProject } from "./render";
 
 const HELP = `luaudocs: documentation site generator for Luau
 
@@ -22,6 +23,8 @@ Usage:
   luaudocs build [dir] [--emit-only] [--strict] [--url <url>] [--model <file>]
       Build the static documentation site (--emit-only skips VitePress; --strict fails
       on warnings; --url overrides [docs] url; --model exports the JSON doc model)
+  luaudocs check [dir] [--url <url>] [--no-llms] [--out <file>]
+      Verify extraction with zero warnings and check llms.txt freshness in a single pass
   luaudocs dev [dir] [-- <vitepress args>]
       Watch your files and serve a live-reloading preview
   luaudocs llms [dir] [--out <file>] [--check]
@@ -87,6 +90,60 @@ async function runBuildCmd(args: string[]): Promise<void> {
 			process.exitCode = 1;
 		}
 	}
+}
+
+async function runCheckCmd(args: string[]): Promise<void> {
+	const { values, positionals } = parseArgs({
+		args,
+		allowPositionals: true,
+		options: {
+			...HELP_OPT,
+			url: { type: "string" },
+			out: { type: "string" },
+			"no-llms": { type: "boolean" },
+		},
+	});
+	if (values.help) return void console.log(HELP);
+	const context = createContext(dirArg(positionals), { url: values.url });
+	const { model, result, counts } = await renderProject(context);
+	const reason =
+		counts.errors > 0
+			? `${counts.errors} extraction error(s)`
+			: counts.warnings > 0
+				? `${counts.warnings} warning(s)`
+				: undefined;
+	if (reason !== undefined) {
+		console.error(pc.red(`check failed: ${reason}`));
+		process.exitCode = 1;
+		return;
+	}
+	if (values["no-llms"]) {
+		console.log(`${pc.green("ok")} ${result.pages.size} pages, 0 warnings`);
+		return;
+	}
+	const target =
+		values.out === undefined ? join(context.root, LOCAL_LLMS_FILE) : resolve(values.out);
+	const shown = relative(process.cwd(), target) || target;
+	const outcome = await runLocalLlms(context, {
+		target,
+		check: true,
+		rendered: { model, result },
+	});
+	if (outcome.status === "missing" || outcome.status === "stale") {
+		console.error(
+			pc.red(
+				`${shown} is ${outcome.status === "missing" ? "missing" : "out of date"}; run \`luaudocs llms\` to update it`,
+			),
+		);
+		process.exitCode = 1;
+		return;
+	}
+	if (outcome.status === "failed") {
+		console.error(pc.red(`${outcome.errors} extraction error(s); ${shown} check failed`));
+		process.exitCode = 1;
+		return;
+	}
+	console.log(`${pc.green("ok")} ${result.pages.size} pages, 0 warnings, ${shown} up to date`);
 }
 
 async function runLlmsCmd(args: string[]): Promise<void> {
@@ -192,6 +249,7 @@ async function main(): Promise<void> {
 	}
 	if (command === "init") await runInitCmd(rest);
 	else if (command === "build") await runBuildCmd(rest);
+	else if (command === "check") await runCheckCmd(rest);
 	else if (command === "llms") await runLlmsCmd(rest);
 	else if (command === "dev") await runDevCmd(rest, passthrough);
 	else usage(`unknown command: ${command}`);

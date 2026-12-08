@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 	runDev: vi.fn(async () => {}),
 	initProject: vi.fn(async () => {}),
 	runLocalLlms: vi.fn(),
+	renderProject: vi.fn(),
 }));
 
 vi.mock("../src/build", async (importOriginal) => ({
@@ -42,6 +43,11 @@ vi.mock("../src/init", () => ({
 vi.mock("../src/llms", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../src/llms")>()),
 	runLocalLlms: mocks.runLocalLlms,
+}));
+
+vi.mock("../src/render", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../src/render")>()),
+	renderProject: mocks.renderProject,
 }));
 
 interface CliRun {
@@ -110,6 +116,7 @@ describe("cli", () => {
 			["--help"],
 			["init", "-h"],
 			["build", "--help"],
+			["check", "-h"],
 			["dev", "-h"],
 			["llms", "--help"],
 		]) {
@@ -245,5 +252,76 @@ describe("cli", () => {
 			expect(res.exitCode, JSON.stringify(outcome)).toBe(expectedCode);
 			expect(`${res.logs}\n${res.errors}`).toContain(marker);
 		}
+	});
+
+	it("runs single-pass `check` reusing rendered output for llms verification", async () => {
+		const dir = tempDir();
+		seed(dir, { "luaudocs.toml": 'title = "Demo"\n[source]\nentries = []\n' });
+		const rendered = {
+			model: SAMPLE_MODEL,
+			result: { pages: new Map([["Sample.md", "# Sample\n"]]) },
+			counts: { errors: 0, warnings: 0 },
+		};
+
+		// Clean pass (strict + llms up to date in one extraction)
+		mocks.renderProject.mockResolvedValueOnce(rendered);
+		mocks.runLocalLlms.mockResolvedValueOnce({ status: "unchanged" });
+		const ok = await invokeCli("check", dir);
+		expect(ok.exitCode).toBe(0);
+		expect(ok.logs).toContain("ok 1 pages, 0 warnings");
+		expect(mocks.runLocalLlms).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				check: true,
+				rendered: { model: SAMPLE_MODEL, result: rendered.result },
+			}),
+		);
+
+		// Warnings fail check without invoking llms
+		mocks.renderProject.mockResolvedValueOnce({
+			...rendered,
+			counts: { errors: 0, warnings: 1 },
+		});
+		const warnFail = await invokeCli("check", dir);
+		expect(warnFail.exitCode).toBe(1);
+		expect(warnFail.errors).toContain("check failed: 1 warning(s)");
+
+		// Stale llms fails check with exit 1
+		mocks.renderProject.mockResolvedValueOnce(rendered);
+		mocks.runLocalLlms.mockResolvedValueOnce({ status: "stale" });
+		const staleFail = await invokeCli("check", dir);
+		expect(staleFail.exitCode).toBe(1);
+		expect(staleFail.errors).toContain("is out of date");
+
+		// --no-llms skips llms verification
+		mocks.renderProject.mockResolvedValueOnce(rendered);
+		const noLlms = await invokeCli("check", dir, "--no-llms");
+		expect(noLlms.exitCode).toBe(0);
+		expect(noLlms.logs).toContain("ok 1 pages, 0 warnings");
+
+		// --help prints usage, extraction errors / missing / failed llms return exit 1, --out/--url forward
+		const helpRes = await invokeCli("check", "--help");
+		expect(helpRes.exitCode).toBe(0);
+		expect(helpRes.logs).toContain("luaudocs check");
+
+		mocks.renderProject.mockResolvedValueOnce({
+			...rendered,
+			counts: { errors: 2, warnings: 0 },
+		});
+		const errFail = await invokeCli("check", dir, "--url", "https://docs.example.test");
+		expect(errFail.exitCode).toBe(1);
+		expect(errFail.errors).toContain("check failed: 2 extraction error(s)");
+
+		mocks.renderProject.mockResolvedValueOnce(rendered);
+		mocks.runLocalLlms.mockResolvedValueOnce({ status: "missing" });
+		const missFail = await invokeCli("check", dir, "--out", join(dir, "custom-llms.txt"));
+		expect(missFail.exitCode).toBe(1);
+		expect(missFail.errors).toContain("is missing");
+
+		mocks.renderProject.mockResolvedValueOnce(rendered);
+		mocks.runLocalLlms.mockResolvedValueOnce({ status: "failed", errors: 1 });
+		const llmsFail = await invokeCli("check", dir);
+		expect(llmsFail.exitCode).toBe(1);
+		expect(llmsFail.errors).toContain("1 extraction error(s)");
 	});
 });
