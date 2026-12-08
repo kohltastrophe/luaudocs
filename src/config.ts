@@ -30,6 +30,14 @@ export interface HeadTag {
 	attrs?: Record<string, string>;
 	content?: string;
 }
+export interface SocialLink {
+	icon: string;
+	link: string;
+	ariaLabel?: string;
+}
+export type AccentConfig = string | { light: string; dark?: string };
+export type HeroGradientConfig =
+	[string, string] | { light: [string, string]; dark?: [string, string] };
 export interface AliasConfig {
 	url?: string;
 	model?: string;
@@ -39,6 +47,7 @@ export interface LuauDocsConfig {
 	description?: string;
 	source: {
 		entries: string[];
+		entryNames?: Record<string, string>;
 		include?: string[];
 		exclude?: string[];
 		projectFile?: string;
@@ -47,12 +56,15 @@ export interface LuauDocsConfig {
 	repo?: { url: string; branch: string };
 	site: {
 		siteTitle?: string | false;
-		logo?: string | { light: string; dark: string };
-		favicon?: string;
-		ogImage?: string;
+		logo?: string | false | { light: string; dark: string };
+		favicon?: string | false;
+		ogImage?: string | false;
+		accent?: AccentConfig;
+		heroGradient?: HeroGradientConfig;
 		footer?: { message?: string; copyright?: string };
 		nav?: NavItem[];
 		extraNav?: NavItem[];
+		socialLinks?: SocialLink[];
 		head?: HeadTag[];
 	};
 	api: { includePrivate: boolean; linkRobloxTypes: boolean; reportUndocumented: boolean };
@@ -205,27 +217,102 @@ const asHeadTags: Coercer<HeadTag[]> = (v, p) => {
 		}),
 	);
 };
-const asSiteTitle: Coercer<string | false> = (v, p) =>
+const asStrOrFalse: Coercer<string | false> = (v, p) =>
 	v === false || v === "" ? false : typeof v === "string" ? v : fail(p, "a string or false");
-const asLogo: Coercer<string | { light: string; dark: string }> = (v, p) =>
-	typeof v === "string" ? v : validateTable(v, p, { light: req(asStr), dark: req(asStr) });
+const asLogo: Coercer<string | false | { light: string; dark: string }> = (v, p) =>
+	v === false
+		? false
+		: typeof v === "string"
+			? v
+			: validateTable(v, p, { light: req(asStr), dark: req(asStr) });
+const UNSAFE_CSS_RE = /[;{}<>\\]|url\s*\(|[\r\n\0]/i;
+const asColor: Coercer<string> = (v, p) => {
+	const s = asStr(v, p).trim();
+	if (!s || UNSAFE_CSS_RE.test(s)) fail(p, "a CSS color value");
+	return s;
+};
+const asAccent: Coercer<AccentConfig> = (v, p) =>
+	typeof v === "string"
+		? asColor(v, p)
+		: validateTable(v, p, { light: req(asColor), dark: opt(asColor) });
+const asColorPair: Coercer<[string, string]> = (v, p) => {
+	if (!Array.isArray(v) || v.length !== 2) fail(p, "a two-color array [from, to]");
+	return [asColor(v[0], `${p}[0]`), asColor(v[1], `${p}[1]`)];
+};
+const asHeroGradient: Coercer<HeroGradientConfig> = (v, p) =>
+	Array.isArray(v)
+		? asColorPair(v, p)
+		: validateTable(v, p, { light: req(asColorPair), dark: opt(asColorPair) });
+const asSocialLinks: Coercer<SocialLink[]> = (v, p) => {
+	if (!Array.isArray(v)) fail(p, "an array of social links");
+	return v.map((item, i) =>
+		validateTable<SocialLink>(item, `${p}[${i}]`, {
+			icon: req(asStr),
+			link: req(asUrl),
+			ariaLabel: opt(asStr),
+		}),
+	);
+};
+
+interface ParsedEntries {
+	entries: string[];
+	entryNames?: Record<string, string>;
+}
+const asEntries: Coercer<ParsedEntries> = (v, p) => {
+	if (Array.isArray(v) && v.every((x) => typeof x === "string")) {
+		return { entries: [...(v as string[])] };
+	}
+	if (isRecord(v)) {
+		const entries: string[] = [];
+		const entryNames: Record<string, string> = {};
+		for (const [name, rawPath] of Object.entries(v)) {
+			const trimmedName = name.trim();
+			if (!trimmedName) fail(kp(p, name), "a non-empty entry name");
+			const entryPath = asStr(rawPath, kp(p, name)).trim();
+			if (!entryPath) fail(kp(p, name), "a non-empty path");
+			entries.push(entryPath);
+			entryNames[toPosix(entryPath).replace(/^\.\//, "").replace(/\/+$/, "")] = trimmedName;
+		}
+		return { entries, entryNames };
+	}
+	fail(p, "an array of strings or a table of entry paths");
+};
 
 const SOURCE_SCHEMA: TableSchema = {
-	entries: def(asStrArr, () => [...DEFAULT_ENTRIES]),
+	entries: def(asEntries, () => ({ entries: [...DEFAULT_ENTRIES] })),
 	include: opt(asStrArr),
 	exclude: opt(asStrArr),
 	projectFile: opt(asStr),
 	aliases: def(asAliases, cloneDefaultAliases),
 };
+const asSource: Coercer<LuauDocsConfig["source"]> = (v, p) => {
+	const raw = validateTable<
+		Omit<LuauDocsConfig["source"], "entries"> & { entries: ParsedEntries }
+	>(v, p, SOURCE_SCHEMA);
+	const out: LuauDocsConfig["source"] = {
+		entries: raw.entries.entries,
+		aliases: raw.aliases,
+	};
+	if (raw.entries.entryNames !== undefined) out.entryNames = raw.entries.entryNames;
+	if (raw.include !== undefined) out.include = raw.include;
+	if (raw.exclude !== undefined) out.exclude = raw.exclude;
+	if (raw.projectFile !== undefined) out.projectFile = raw.projectFile;
+	return out;
+};
 const REPO_SCHEMA: TableSchema = { url: req(asUrl), branch: def(asStr, () => DEFAULT_BRANCH) };
+const asRepo: Coercer<LuauDocsConfig["repo"]> = (v, p) =>
+	v === false ? undefined : validateTable<NonNullable<LuauDocsConfig["repo"]>>(v, p, REPO_SCHEMA);
 const SITE_SCHEMA: TableSchema = {
-	siteTitle: opt(asSiteTitle),
+	siteTitle: opt(asStrOrFalse),
 	logo: opt(asLogo),
-	favicon: opt(asStr),
-	ogImage: opt(asStr),
+	favicon: opt(asStrOrFalse),
+	ogImage: opt(asStrOrFalse),
+	accent: opt(asAccent),
+	heroGradient: opt(asHeroGradient),
 	footer: opt(sub({ message: opt(asStr), copyright: opt(asStr) })),
 	nav: opt(asNavItems),
 	extraNav: opt(asNavItems),
+	socialLinks: opt(asSocialLinks),
 	head: opt(asHeadTags),
 };
 const API_SCHEMA: TableSchema = {
@@ -239,7 +326,7 @@ const DOCS_SCHEMA: TableSchema = {
 	changelog: opt(asBool),
 	includeReadme: def(asBool, () => false),
 	llms: def(asBool, () => true),
-	model: def(asBool, () => false),
+	model: def(asBool, () => true),
 };
 
 export function validateConfig(data: unknown, fallbackTitle?: string): LuauDocsConfig {
@@ -251,8 +338,8 @@ export function validateConfig(data: unknown, fallbackTitle?: string): LuauDocsC
 	return validateTable<LuauDocsConfig>(raw, "", {
 		title: fallbackTitle !== undefined ? def(asStr, () => fallbackTitle) : req(asStr),
 		description: opt(asStr),
-		source: sec(SOURCE_SCHEMA),
-		repo: opt(sub(REPO_SCHEMA)),
+		source: def(asSource, () => asSource({}, "source")),
+		repo: opt(asRepo),
 		site: sec(SITE_SCHEMA),
 		api: sec(API_SCHEMA),
 		docs: sec(DOCS_SCHEMA),
@@ -317,6 +404,145 @@ export function probeEntries(root: string, order: string[], requireInit: boolean
 	});
 }
 
+export interface InferredMeta {
+	title?: string;
+	description?: string;
+	repo?: { url: string; branch: string };
+}
+
+function readJsonRecord(file: string): Record<string, unknown> | undefined {
+	if (!existsSync(file)) return undefined;
+	try {
+		const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
+		return isRecord(parsed) ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function readTomlRecord(file: string): Record<string, unknown> | undefined {
+	if (!existsSync(file)) return undefined;
+	try {
+		const parsed = parseToml(readFileSync(file, "utf8"));
+		return isRecord(parsed) ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function nonEmptyStr(v: unknown): string | undefined {
+	return typeof v === "string" && v.trim() !== "" ? v.trim() : undefined;
+}
+
+function stripScope(name: string): string {
+	const slash = name.lastIndexOf("/");
+	return slash === -1 ? name : name.slice(slash + 1);
+}
+
+function resolveGitDir(root: string): string | undefined {
+	const dotGit = join(root, ".git");
+	if (!existsSync(dotGit)) return undefined;
+	try {
+		if (statSync(dotGit).isDirectory()) return dotGit;
+		const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"));
+		return m?.[1] ? resolve(root, m[1].trim()) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function resolveGitConfigPath(gitDir: string): string | undefined {
+	const direct = join(gitDir, "config");
+	if (existsSync(direct)) return direct;
+	const commonFile = join(gitDir, "commondir");
+	if (!existsSync(commonFile)) return undefined;
+	const commonDir = readFileSync(commonFile, "utf8").trim();
+	if (!commonDir) return undefined;
+	const shared = join(resolve(gitDir, commonDir), "config");
+	return existsSync(shared) ? shared : undefined;
+}
+
+function readGitRepo(root: string): { url: string; branch: string } | undefined {
+	const gitDir = resolveGitDir(root);
+	if (!gitDir) return undefined;
+	let url: string | undefined;
+	try {
+		const cfgPath = resolveGitConfigPath(gitDir);
+		if (cfgPath) {
+			const cfg = readFileSync(cfgPath, "utf8");
+			const section = /\[remote\s+"origin"\]([\s\S]*?)(?:\n\[|$)/.exec(cfg);
+			const urlMatch = section ? /^\s*url\s*=\s*(.+)$/m.exec(section[1]!) : null;
+			if (urlMatch?.[1]) url = normalizeGitRepoUrl(urlMatch[1]);
+		}
+	} catch {
+		// Unreadable git config; skip repo inference.
+	}
+	if (!url) return undefined;
+	let branch = DEFAULT_BRANCH;
+	try {
+		const headPath = join(gitDir, "HEAD");
+		if (existsSync(headPath)) {
+			const head = readFileSync(headPath, "utf8").trim();
+			const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head);
+			if (ref?.[1]) branch = ref[1].trim();
+		}
+	} catch {
+		// Detached or unreadable HEAD; keep default branch.
+	}
+	return { url, branch };
+}
+
+/** Infers title, description, and repo metadata from project manifests and `.git`. */
+export function inferProjectMeta(root: string): InferredMeta {
+	const rojo = readJsonRecord(join(root, "default.project.json"));
+	const wally = readTomlRecord(join(root, "wally.toml"));
+	const pesde = readTomlRecord(join(root, "pesde.toml"));
+	const pkg = readJsonRecord(join(root, "package.json"));
+	const wallyPkg = wally && isRecord(wally.package) ? wally.package : undefined;
+	const pesdePkg = pesde && isRecord(pesde.package) ? pesde.package : undefined;
+
+	const rawTitle =
+		nonEmptyStr(rojo?.name) ??
+		(nonEmptyStr(wallyPkg?.name) ? stripScope(nonEmptyStr(wallyPkg?.name)!) : undefined) ??
+		(nonEmptyStr(pesdePkg?.name) ? stripScope(nonEmptyStr(pesdePkg?.name)!) : undefined) ??
+		(nonEmptyStr(pkg?.name) ? stripScope(nonEmptyStr(pkg?.name)!) : undefined);
+	const description =
+		nonEmptyStr(wallyPkg?.description) ??
+		nonEmptyStr(pesdePkg?.description) ??
+		nonEmptyStr(pkg?.description);
+
+	const manifestRepoRaw =
+		nonEmptyStr(pesdePkg?.repository) ??
+		nonEmptyStr(pkg?.repository) ??
+		(isRecord(pkg?.repository) ? nonEmptyStr(pkg.repository.url) : undefined);
+	const manifestRepoUrl = manifestRepoRaw
+		? normalizeGitRepoUrl(manifestRepoRaw.replace(/^git\+/, ""))
+		: undefined;
+	const gitRepo = readGitRepo(root);
+	const repo =
+		gitRepo ?? (manifestRepoUrl ? { url: manifestRepoUrl, branch: DEFAULT_BRANCH } : undefined);
+
+	return {
+		...(rawTitle !== undefined ? { title: rawTitle } : {}),
+		...(description !== undefined ? { description } : {}),
+		...(repo !== undefined ? { repo } : {}),
+	};
+}
+
+function applyInferredMeta(
+	config: LuauDocsConfig,
+	meta: InferredMeta,
+	repoDisabled: boolean,
+): LuauDocsConfig {
+	if (config.description === undefined && meta.description !== undefined) {
+		config.description = meta.description;
+	}
+	if (!repoDisabled && config.repo === undefined && meta.repo !== undefined) {
+		config.repo = { ...meta.repo };
+	}
+	return config;
+}
+
 export function defaultConfig(root: string): LuauDocsConfig {
 	const entries = probeEntries(root, PROBED_ENTRIES, false);
 	if (entries.length === 0) {
@@ -326,7 +552,12 @@ export function defaultConfig(root: string): LuauDocsConfig {
 			)}/ to document (run \`luaudocs init\` to create a config)`,
 		);
 	}
-	return validateConfig({ source: { entries } }, basename(root) || "Documentation");
+	const meta = inferProjectMeta(root);
+	return applyInferredMeta(
+		validateConfig({ source: { entries } }, meta.title ?? (basename(root) || "Documentation")),
+		meta,
+		false,
+	);
 }
 
 export interface PathOps {
@@ -370,11 +601,22 @@ export function loadConfig(startDir: string): LoadedConfig {
 		return { config: defaultConfig(resolvedStart), root: resolvedStart };
 	}
 	const root = dirname(configPath);
+	const rawText = readFileSync(configPath, "utf8");
+	let parsedData: unknown;
+	try {
+		parsedData = parseToml(rawText);
+	} catch (error) {
+		throw new ConfigError(`luaudocs.toml: ${errorMessage(error)}`);
+	}
+	const meta = inferProjectMeta(root);
+	const repoDisabled = isRecord(parsedData) && parsedData.repo === false;
+	const config = applyInferredMeta(
+		validateConfig(parsedData, meta.title ?? (basename(root) || "Documentation")),
+		meta,
+		repoDisabled,
+	);
 	return {
-		config: normalizeDocsDir(
-			parseConfig(readFileSync(configPath, "utf8"), basename(root)),
-			root,
-		),
+		config: normalizeDocsDir(config, root),
 		root,
 		configPath,
 	};

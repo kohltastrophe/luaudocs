@@ -113,7 +113,7 @@ describe("validateConfig", () => {
 		expect(defaults.docs).toEqual({
 			dir: ".luaudocs",
 			llms: true,
-			model: false,
+			model: true,
 			includeReadme: false,
 			changelog: undefined,
 			url: undefined,
@@ -369,5 +369,201 @@ describe("loadConfig", () => {
 			"lib",
 		]);
 		expect(() => loadConfig(join(root, "does-not-exist"))).toThrow(/directory not found/);
+	});
+
+	it("infers title, description, and repo from manifests and .git, supports repo = false, named entries, accent, and socialLinks", () => {
+		const root = tempDir();
+		mkdirSync(join(root, ".git"), { recursive: true });
+		writeFileSync(
+			join(root, ".git", "config"),
+			'[remote "origin"]\n\turl = git@github.com:acme/cool-lib.git\n',
+		);
+		writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/develop\n");
+		writeFileSync(
+			join(root, "wally.toml"),
+			'[package]\nname = "acme/cool-lib"\ndescription = "Fast Luau helper."\n',
+		);
+		writeFileSync(
+			join(root, "default.project.json"),
+			JSON.stringify({ name: "CoolLib", tree: { $path: "src" } }),
+		);
+		mkdirSync(join(root, "src"));
+
+		// Zero-config load infers everything
+		const zero = loadConfig(root).config;
+		expect(zero.title).toBe("CoolLib");
+		expect(zero.description).toBe("Fast Luau helper.");
+		expect(zero.repo).toEqual({ url: "https://github.com/acme/cool-lib", branch: "develop" });
+
+		// luaudocs.toml with repo = false opts out of git inference; supports named entries + theming + socialLinks
+		writeFileSync(
+			join(root, "luaudocs.toml"),
+			[
+				"repo = false",
+				"[source.entries]",
+				'Core = "src"',
+				'Extra = "packages/extra/src"',
+				"[site]",
+				'accent = "#0077d4"',
+				'heroGradient = ["#0066ee", "#00a870"]',
+				"logo = false",
+				"favicon = false",
+				"ogImage = false",
+				'socialLinks = [{ icon = "discord", link = "https://discord.gg/example" }]',
+			].join("\n"),
+		);
+		const loaded = loadConfig(root).config;
+		expect(loaded.title).toBe("CoolLib");
+		expect(loaded.description).toBe("Fast Luau helper.");
+		expect(loaded.repo).toBeUndefined();
+		expect(loaded.source.entries).toEqual(["src", "packages/extra/src"]);
+		expect(loaded.source.entryNames).toEqual({
+			src: "Core",
+			"packages/extra/src": "Extra",
+		});
+		expect(loaded.site.accent).toBe("#0077d4");
+		expect(loaded.site.heroGradient).toEqual(["#0066ee", "#00a870"]);
+		expect(loaded.site.logo).toBe(false);
+		expect(loaded.site.favicon).toBe(false);
+		expect(loaded.site.ogImage).toBe(false);
+		expect(loaded.site.socialLinks).toEqual([
+			{ icon: "discord", link: "https://discord.gg/example" },
+		]);
+
+		// Rejects unsafe CSS injection in accent / heroGradient
+		expect(() =>
+			validateConfig({ title: "X", site: { accent: "red; background: url(x)" } }),
+		).toThrow(/site\.accent: expected a CSS color value/);
+		expect(() => validateConfig({ title: "X", site: { heroGradient: ["#fff"] } })).toThrow(
+			/site\.heroGradient: expected a two-color array/,
+		);
+	});
+
+	it("infers git repo URL and branch across git worktrees via commondir", () => {
+		const host = tempDir();
+		const mainGit = join(host, "main-repo", ".git");
+		const worktreeGit = join(mainGit, "worktrees", "feature");
+		const worktreeRoot = join(host, "feature-wt");
+		mkdirSync(worktreeGit, { recursive: true });
+		mkdirSync(join(worktreeRoot, "src"), { recursive: true });
+		writeFileSync(
+			join(mainGit, "config"),
+			'[remote "origin"]\n\turl = https://github.com/acme/wt-lib.git\n',
+		);
+		writeFileSync(join(worktreeGit, "commondir"), "../..\n");
+		writeFileSync(join(worktreeGit, "HEAD"), "ref: refs/heads/feat/wt\n");
+		writeFileSync(join(worktreeRoot, ".git"), `gitdir: ${worktreeGit}\n`);
+
+		const loaded = loadConfig(worktreeRoot).config;
+		expect(loaded.repo).toEqual({ url: "https://github.com/acme/wt-lib", branch: "feat/wt" });
+	});
+
+	it("infers metadata from pesde.toml / package.json, tolerates malformed manifests and detached HEAD, and validates new site/entry shapes", () => {
+		// pesde.toml + detached HEAD + malformed default.project.json
+		const pesdeDir = tempDir();
+		mkdirSync(join(pesdeDir, "src"), { recursive: true });
+		mkdirSync(join(pesdeDir, ".git"), { recursive: true });
+		writeFileSync(join(pesdeDir, "default.project.json"), "{not-json");
+		writeFileSync(join(pesdeDir, "wally.toml"), "invalid = [toml");
+		writeFileSync(
+			join(pesdeDir, "pesde.toml"),
+			'[package]\nname = "org/pesde-pkg"\ndescription = "From pesde."\nrepository = "https://github.com/org/pesde-pkg.git"\n',
+		);
+		writeFileSync(join(pesdeDir, ".git", "HEAD"), "0123456789abcdef\n");
+		const pesdeCfg = loadConfig(pesdeDir).config;
+		expect(pesdeCfg.title).toBe("pesde-pkg");
+		expect(pesdeCfg.description).toBe("From pesde.");
+		expect(pesdeCfg.repo).toEqual({
+			url: "https://github.com/org/pesde-pkg",
+			branch: "main",
+		});
+
+		// package.json scoped name + object repository with git+ prefix + broken .git file
+		const npmDir = tempDir();
+		mkdirSync(join(npmDir, "src"), { recursive: true });
+		writeFileSync(join(npmDir, ".git"), "not-a-gitdir\n");
+		writeFileSync(
+			join(npmDir, "package.json"),
+			JSON.stringify({
+				name: "@scope/npm-pkg",
+				description: "From package.json.",
+				repository: { url: "git+https://github.com/scope/npm-pkg.git" },
+			}),
+		);
+		const npmCfg = loadConfig(npmDir).config;
+		expect(npmCfg.title).toBe("npm-pkg");
+		expect(npmCfg.description).toBe("From package.json.");
+		expect(npmCfg.repo).toEqual({
+			url: "https://github.com/scope/npm-pkg",
+			branch: "main",
+		});
+
+		// Validation of object logo/accent/heroGradient and invalid entries/socialLinks
+		const validObj = validateConfig({
+			title: "X",
+			site: {
+				logo: { light: "/l.svg", dark: "/d.svg" },
+				accent: { light: "#08f", dark: "#4af" },
+				heroGradient: { light: ["#08f", "#0f8"], dark: ["#4af", "#4fa"] },
+			},
+		});
+		expect(validObj.site.logo).toEqual({ light: "/l.svg", dark: "/d.svg" });
+		expect(validObj.site.accent).toEqual({ light: "#08f", dark: "#4af" });
+		expect(() => validateConfig({ title: "X", source: { entries: 42 } })).toThrow(
+			/source\.entries: expected an array of strings or a table/,
+		);
+		expect(() => validateConfig({ title: "X", source: { entries: { "  ": "src" } } })).toThrow(
+			/a non-empty entry name/,
+		);
+		expect(() => validateConfig({ title: "X", source: { entries: { Core: "  " } } })).toThrow(
+			/a non-empty path/,
+		);
+		expect(() => validateConfig({ title: "X", site: { socialLinks: "bad" } })).toThrow(
+			/site\.socialLinks: expected an array of social links/,
+		);
+
+		// Non-object JSON manifests, unscoped package.json names, and worktree/config edge cases
+		const edgeDir = tempDir();
+		mkdirSync(join(edgeDir, "src"), { recursive: true });
+		writeFileSync(join(edgeDir, "default.project.json"), "[]");
+		writeFileSync(
+			join(edgeDir, "package.json"),
+			JSON.stringify({
+				name: "plain-pkg",
+				description: "  ",
+				repository: "https://github.com/u/plain-pkg",
+			}),
+		);
+		const edgeCfg = loadConfig(edgeDir).config;
+		expect(edgeCfg.title).toBe("plain-pkg");
+		expect(edgeCfg.description).toBeUndefined();
+		expect(edgeCfg.repo).toEqual({ url: "https://github.com/u/plain-pkg", branch: "main" });
+
+		// Worktree with empty commondir, missing shared config, and origin without url
+		const wtHost = tempDir();
+		const wtEmpty = join(wtHost, "wt-empty");
+		const wtEmptyGit = join(wtHost, "git-empty");
+		mkdirSync(join(wtEmpty, "src"), { recursive: true });
+		mkdirSync(wtEmptyGit, { recursive: true });
+		writeFileSync(join(wtEmptyGit, "commondir"), "   \n");
+		writeFileSync(join(wtEmpty, ".git"), `gitdir: ${wtEmptyGit}\n`);
+		expect(loadConfig(wtEmpty).config.repo).toBeUndefined();
+
+		const wtMissing = join(wtHost, "wt-missing");
+		const wtMissingGit = join(wtHost, "git-missing");
+		mkdirSync(join(wtMissing, "src"), { recursive: true });
+		mkdirSync(wtMissingGit, { recursive: true });
+		writeFileSync(join(wtMissingGit, "commondir"), "../nowhere\n");
+		writeFileSync(join(wtMissing, ".git"), `gitdir: ${wtMissingGit}\n`);
+		expect(loadConfig(wtMissing).config.repo).toBeUndefined();
+
+		const noUrlDir = join(wtHost, "no-url");
+		mkdirSync(join(noUrlDir, "src"), { recursive: true });
+		mkdirSync(join(noUrlDir, ".git"), { recursive: true });
+		writeFileSync(
+			join(noUrlDir, ".git", "config"),
+			'[remote "origin"]\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n',
+		);
+		expect(loadConfig(noUrlDir).config.repo).toBeUndefined();
 	});
 });

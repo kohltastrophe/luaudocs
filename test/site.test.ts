@@ -574,4 +574,115 @@ describe("guides sidebar and page trails", () => {
 		});
 		expect(tied.map((g) => g.file)).toEqual(["a-guide.md", "b-guide.md"]);
 	});
+
+	it("auto-discovers public assets, merges socialLinks, and emits generated/accent.css", () => {
+		const { dir, docsDir } = project(
+			[
+				'title = "BrandLib"',
+				"[repo]",
+				'url = "https://github.com/acme/brand"',
+				"[site]",
+				'accent = "#0077d4"',
+				'heroGradient = ["#0066ee", "#00a870"]',
+				'socialLinks = [{ icon = "discord", link = "https://discord.gg/acme" }]',
+			].join("\n"),
+		);
+		seed(join(docsDir, "public"), {
+			"logo.svg": "<svg/>",
+			"og.png": "png",
+		});
+		sync(dir, API_SIDEBAR);
+
+		const meta = JSON.parse(
+			readFileSync(join(docsDir, ".vitepress/generated/site-meta.json"), "utf8"),
+		) as {
+			head: Array<[string, Record<string, string>]>;
+			themeConfig: { logo?: unknown; socialLinks?: Array<{ icon: string; link: string }> };
+		};
+		expect(meta.themeConfig.logo).toBe("/logo.svg");
+		expect(meta.head).toContainEqual(["link", { rel: "icon", href: "/logo.svg" }]);
+		expect(meta.head).toContainEqual(["meta", { property: "og:image", content: "/og.png" }]);
+		expect(meta.themeConfig.socialLinks).toEqual([
+			{ icon: "github", link: "https://github.com/acme/brand" },
+			{ icon: "discord", link: "https://discord.gg/acme" },
+		]);
+
+		const accentCss = readFileSync(join(docsDir, ".vitepress/generated/accent.css"), "utf8");
+		expect(accentCss).toContain("--vp-c-brand-1: #");
+		expect(accentCss).toContain("--m3-secondary-container: #");
+		expect(accentCss).toContain("--vp-c-text-1: #");
+		expect(accentCss).toContain("linear-gradient(135deg, #0066ee 0%, #00a870 100%)");
+		const theme = readFileSync(join(docsDir, ".vitepress/theme/index.ts"), "utf8");
+		expect(theme).toContain('import "../generated/accent.css";');
+
+		// Explicit `= false` disables auto-discovered public assets
+		writeFileSync(
+			join(dir, "luaudocs.toml"),
+			'title = "BrandLib"\n[site]\nlogo = false\nfavicon = false\nogImage = false\n',
+		);
+		sync(dir, API_SIDEBAR);
+		const optedOut = JSON.parse(
+			readFileSync(join(docsDir, ".vitepress/generated/site-meta.json"), "utf8"),
+		) as { head: Array<[string, Record<string, string>]>; themeConfig: { logo?: unknown } };
+		expect(optedOut.themeConfig.logo).toBeUndefined();
+		expect(optedOut.head.some(([t, a]) => t === "link" && a.rel === "icon")).toBe(false);
+		expect(optedOut.head.some(([, a]) => a.property === "og:image")).toBe(false);
+	});
+
+	it("discovers light/dark logos and emits dynamic CSS accent + dark heroGradient fallbacks", () => {
+		const { dir, docsDir } = project(
+			[
+				'title = "DynamicBrand"',
+				"[site]",
+				'accent = "var(--custom-brand)"',
+				'heroGradient = { light = ["#08f", "#00a870"], dark = ["#29f", "#2e9"] }',
+			].join("\n"),
+		);
+		seed(join(docsDir, "public"), {
+			"logo-light.svg": "<svg/>",
+			"logo-dark.svg": "<svg/>",
+		});
+		sync(dir, API_SIDEBAR);
+
+		const meta = JSON.parse(
+			readFileSync(join(docsDir, ".vitepress/generated/site-meta.json"), "utf8"),
+		) as { head: Array<[string, Record<string, string>]>; themeConfig: { logo?: unknown } };
+		expect(meta.themeConfig.logo).toEqual({ light: "/logo-light.svg", dark: "/logo-dark.svg" });
+		expect(meta.head).toContainEqual(["link", { rel: "icon", href: "/logo-dark.svg" }]);
+
+		const cssStringFallback = readFileSync(
+			join(docsDir, ".vitepress/generated/accent.css"),
+			"utf8",
+		);
+		expect(cssStringFallback).toContain(
+			"--vp-c-brand-1: oklch(from var(--custom-brand) clamp(0.38, l, 0.50) c h);",
+		);
+		expect(cssStringFallback).toContain(
+			"--vp-c-brand-1: oklch(from var(--custom-brand) clamp(0.64, l, 0.78) c h);",
+		);
+		expect(cssStringFallback).toContain("linear-gradient(135deg, #29f 0%, #2e9 100%)");
+
+		// Object accent with dynamic light (and omitted dark, then explicit dark)
+		writeFileSync(
+			join(dir, "luaudocs.toml"),
+			'title = "DynamicBrand"\n[site]\naccent = { light = "var(--brand-l)" }\n',
+		);
+		sync(dir, API_SIDEBAR);
+		const cssObjAutoDark = readFileSync(
+			join(docsDir, ".vitepress/generated/accent.css"),
+			"utf8",
+		);
+		expect(cssObjAutoDark).toContain("--vp-c-brand-1: var(--brand-l);");
+		expect(cssObjAutoDark).toContain(
+			"--vp-c-brand-1: oklch(from var(--brand-l) clamp(0.64, l, 0.78) c h);",
+		);
+
+		writeFileSync(
+			join(dir, "luaudocs.toml"),
+			'title = "DynamicBrand"\n[site]\naccent = { light = "var(--brand-l)", dark = "var(--brand-d)" }\n',
+		);
+		sync(dir, API_SIDEBAR);
+		const cssObjBoth = readFileSync(join(docsDir, ".vitepress/generated/accent.css"), "utf8");
+		expect(cssObjBoth).toContain("--vp-c-brand-1: var(--brand-d);");
+	});
 });

@@ -12,6 +12,7 @@ import {
 	DEFAULT_DOCS_DIR,
 	DEFAULT_ENTRIES,
 	errorMessage,
+	inferProjectMeta,
 	normalizeDocsDir,
 	normalizeGitRepoUrl,
 	parseConfig,
@@ -72,16 +73,18 @@ function configToml(opts: {
 		repo,
 		"",
 		"# [site]",
+		'# accent = "#0077d4"',
 		'# siteTitle = "Short Name"',
-		'# logo = "/logo.svg"',
-		'# favicon = "/favicon.ico"',
-		'# ogImage = "/og.png"',
+		'# logo = "/logo.svg"          # auto-detected from public/logo.{svg,png}',
+		'# favicon = "/favicon.ico"    # auto-detected from public/favicon.* or logo',
+		'# ogImage = "/og.png"         # auto-detected from public/og.{png,jpg,webp}',
 		`# footer = { copyright = "© ${opts.title}" }`,
-		'# extraNav = [{ text = "Discord", link = "https://discord.gg/..." }]',
+		'# extraNav = [{ text = "FAQ", link = "/faq" }]',
+		'# socialLinks = [{ icon = "discord", link = "https://discord.gg/..." }]',
 		"",
-		"[api]",
-		"includePrivate = false",
-		"linkRobloxTypes = true",
+		"# [api]",
+		"# includePrivate = false",
+		"# linkRobloxTypes = true",
 		"# reportUndocumented = false",
 		"",
 		"[docs]",
@@ -90,7 +93,7 @@ function configToml(opts: {
 		"# changelog = true",
 		"# includeReadme = true",
 		"# llms = false",
-		"# model = true",
+		"# model = false",
 		"",
 	].join("\n");
 }
@@ -236,17 +239,19 @@ export async function initProject(options: InitOptions): Promise<void> {
 		description ??= source.description;
 	}
 
-	const [repoUrl, branch] = await Promise.all([
+	const inferred = inferProjectMeta(targetDir);
+	const [gitRepoUrl, branch] = await Promise.all([
 		detectRepoUrl(targetDir),
 		detectBranch(targetDir),
 	]);
+	const repoUrl = gitRepoUrl ?? inferred.repo?.url;
 	const claimed = new Set((pages?.files ?? []).map((p) => p.destRel));
 	if (source?.hasHomeBranding) claimed.add("index.md");
 	const hasGuides =
 		pages?.files.some((p) => p.destRel.startsWith("guide/") && p.destRel.endsWith(".md")) ??
 		false;
-	const resolvedTitle = title ?? basename(targetDir);
-	const resolvedDesc = description ?? "Documentation";
+	const resolvedTitle = title ?? inferred.title ?? basename(targetDir);
+	const resolvedDesc = description ?? inferred.description ?? "Documentation";
 
 	if (source === undefined) {
 		const probed = probeEntries(targetDir, PROBED_ENTRIES, true);

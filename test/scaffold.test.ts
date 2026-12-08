@@ -64,7 +64,8 @@ describe("init", () => {
 		const toml = readFileSync(join(dir, "luaudocs.toml"), "utf8");
 		expect(toml).toContain('# dir = ".luaudocs"');
 		expect(toml).toContain("# includeReadme = true");
-		expect(toml).toContain("# model = true");
+		expect(toml).toContain("# model = false");
+		expect(toml).toContain('# accent = "#0077d4"');
 
 		expect(readFileSync(join(docsDir, "index.md"), "utf8")).toContain('name: "MyLib"');
 		expect(readFileSync(join(docsDir, "index.md"), "utf8")).toContain(
@@ -95,30 +96,43 @@ describe("init", () => {
 		expect(config).toContain("md.use(groupIconMdPlugin);");
 		expect(config).toContain("groupIconVitePlugin({ customIcon: codeIcons })");
 		expect(config).toContain('from "./generated/icons.ts"');
+		expect(config).toContain("transformHead({ assets, content })");
+		expect(config).toContain('as: "font"');
 		expect(
 			readFileSync(join(docsDir, ".vitepress/generated/site-meta.json"), "utf8"),
 		).toContain('"title": "MyLib"');
 
 		const theme = readFileSync(join(docsDir, ".vitepress/theme/index.ts"), "utf8");
-		expect(theme).toContain('import { useData } from "vitepress"');
+		expect(theme).toContain('import { useData, type EnhanceAppContext } from "vitepress"');
 		expect(theme).toContain('import DefaultTheme from "vitepress/theme-without-fonts"');
 		expect(theme).toContain('import "virtual:group-icons.css"');
 		expect(theme).toContain('import "../generated/luaudocs.css"');
 		expect(theme).toContain('import "../../custom.css"');
-		expect(theme).toContain('import { createLuauDocsLayout } from "../generated/layout.ts"');
+		expect(theme).toContain(
+			'import { createLuauDocsLayout, installRouteTransitions } from "../generated/layout.ts"',
+		);
 		expect(theme).toContain("extends: DefaultTheme");
 		expect(theme).toContain("Layout: createLuauDocsLayout(DefaultTheme.Layout, useData)");
+		expect(theme).toContain("installRouteTransitions(router, undefined, siteData);");
 
 		for (const name of [
 			"markup.ts",
 			"icons.ts",
 			"inline-highlight.ts",
 			"layout.ts",
+			"view-transition.ts",
+			"route-transitions.ts",
+			"scroll-sync.ts",
+			"tree-controls.ts",
 			"search-cache.ts",
 			"signature-links.ts",
 			"luaudocs.css",
 			"tokens.css",
-			"chrome.css",
+			"transitions.css",
+			"navbar.css",
+			"sidebar.css",
+			"local-nav.css",
+			"sections.css",
 			"content.css",
 			"tree.css",
 			"sidebar.ts",
@@ -149,19 +163,32 @@ describe("init", () => {
 
 		const cssEntry = readFileSync(join(docsDir, ".vitepress/generated/luaudocs.css"), "utf8");
 		expect(cssEntry).toContain('@import "./tokens.css";');
-		expect(cssEntry).toContain('@import "./chrome.css";');
+		expect(cssEntry).toContain('@import "./transitions.css";');
+		expect(cssEntry).toContain('@import "./navbar.css";');
+		expect(cssEntry).toContain('@import "./sidebar.css";');
+		expect(cssEntry).toContain('@import "./local-nav.css";');
+		expect(cssEntry).toContain('@import "./sections.css";');
 		expect(cssEntry).toContain('@import "./content.css";');
 		expect(cssEntry).toContain('@import "./tree.css";');
 
 		const tokensCss = readFileSync(join(docsDir, ".vitepress/generated/tokens.css"), "utf8");
 		expect(tokensCss).toContain('src: url("./GoogleSansFlex-VF.woff2")');
+		expect(tokensCss).toContain('font-family: "Google Sans Flex Fallback"');
 		expect(tokensCss).toContain('src: url("./FiraCode-VF.woff2")');
+		expect(tokensCss).toContain('font-family: "Fira Code Fallback"');
 		expect(tokensCss).toContain("--vp-font-family-base:");
 		expect(tokensCss).toContain("--vp-font-family-mono:");
 		expect(tokensCss).toContain("--m3-surface-lowest:");
 		expect(tokensCss).toContain("oklch(from var(--vp-c-brand-1)");
 
-		for (const sheet of ["luaudocs.css", "tokens.css", "chrome.css", "content.css"]) {
+		for (const sheet of [
+			"luaudocs.css",
+			"tokens.css",
+			"navbar.css",
+			"sidebar.css",
+			"local-nav.css",
+			"content.css",
+		]) {
 			const body = readFileSync(join(docsDir, ".vitepress/generated", sheet), "utf8");
 			expect(body, sheet).not.toContain("backdrop-filter: blur(");
 		}

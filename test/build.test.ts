@@ -267,12 +267,12 @@ describe("runBuild", () => {
 		expect(existsSync(join(badDir, ".luaudocs", "api", "stale.md"))).toBe(true);
 
 		const dir = tempDir();
-		seed(dir, { "luaudocs.toml": "[source]\nentries = []\n[docs]\nmodel = true\n" });
+		seed(dir, { "luaudocs.toml": "[source]\nentries = []\n" });
 		await runBuild(createContext(dir));
 		const published = join(dir, ".luaudocs", "public", "docmodel.json");
 		expect(JSON.parse(readFileSync(published, "utf8")).schemaVersion).toBe(1);
 
-		seed(dir, { "luaudocs.toml": "[source]\nentries = []\n" });
+		seed(dir, { "luaudocs.toml": "[source]\nentries = []\n[docs]\nmodel = false\n" });
 		await runBuild(createContext(dir));
 		expect(existsSync(published)).toBe(false);
 	});
