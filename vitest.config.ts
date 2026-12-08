@@ -15,6 +15,12 @@ export default defineConfig({
 			// rather than unit tests; `cli.ts`, `dev.ts`, `extract.ts`, and
 			// `inline-highlight.ts` are covered directly by unit suites.
 			exclude: ["src/lute.ts"],
+			thresholds: {
+				statements: 98,
+				lines: 98,
+				functions: 98,
+				branches: 95,
+			},
 		},
 	},
 });
