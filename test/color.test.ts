@@ -78,6 +78,14 @@ describe("M3E TonalSpot color solver", () => {
 							`${hex}`,
 						).toBeGreaterThanOrEqual(7.0);
 						expect(
+							ratio(scheme.secondary, scheme.surfaceHigh),
+							`${hex}`,
+						).toBeGreaterThanOrEqual(4.5);
+						expect(
+							ratio(scheme.secondary, scheme.surface),
+							`${hex}`,
+						).toBeGreaterThanOrEqual(4.5);
+						expect(
 							ratio(scheme.text3, scheme.surfaceHigh),
 							`${hex}`,
 						).toBeGreaterThanOrEqual(4.5);
@@ -122,6 +130,7 @@ describe("M3E TonalSpot color solver", () => {
 		expect(ratio(bright.dark.onPrimary, bright.dark.primary)).toBeGreaterThan(10);
 
 		const decls = schemeToCssDecls(bright.light).join("\n");
+		expect(decls).toContain("--m3-secondary:");
 		expect(decls).toContain("--m3-secondary-container:");
 		expect(decls).toContain("--vp-c-text-3:");
 		expect(decls).toContain("--luaudocs-server:");

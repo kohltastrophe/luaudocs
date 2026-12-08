@@ -154,29 +154,41 @@ function prepareSidebarPillFlip(
 	win: TransitionWindow,
 	doc: TransitionDocument,
 	startTop: number,
+	startLeft: number | null = null,
+	startRight: number | null = null,
 ): PendingFlip | null {
 	const link = doc.querySelector?.(".VPSidebar .VPSidebarItem.is-active > .item > .link") as
 		SidebarLinkLike | null | undefined;
-	const endTop = link?.getBoundingClientRect?.().top;
+	const endRect = link?.getBoundingClientRect?.();
+	const endTop = endRect?.top;
 	if (!link?.animate || typeof endTop !== "number") return null;
 	const dy = Math.round(startTop - endTop);
-	if (Math.abs(dy) < 1) return null;
+	const dxLeft =
+		startLeft !== null && typeof endRect?.left === "number"
+			? Math.round(startLeft - endRect.left)
+			: 0;
+	const dxRight =
+		startRight !== null && typeof endRect?.right === "number"
+			? Math.round(endRect.right - startRight)
+			: 0;
+	if (Math.abs(dy) < 1 && Math.abs(dxLeft) < 1 && Math.abs(dxRight) < 1) return null;
 	const largeJump = Math.abs(dy) > 180;
 	const token = largeJump ? "--m3-spring-default-effects" : "--m3-spring-default-spatial";
-	const fallback = largeJump ? "cubic-bezier(0.2, 0, 0, 1)" : "cubic-bezier(0.38, 1.12, 0.22, 1)";
+	const fallback = largeJump ? "cubic-bezier(0.2, 0, 0, 1)" : "cubic-bezier(0.38, 1.21, 0.22, 1)";
 	const easing =
 		win.getComputedStyle?.(doc.documentElement)?.getPropertyValue?.(token)?.trim() || fallback;
+	const keyframes: Record<string, string[]> = {};
+	if (Math.abs(dy) >= 1) keyframes.transform = [`translateY(${dy}px)`, "none"];
+	if (Math.abs(dxLeft) >= 1) keyframes.left = [`${dxLeft}px`, "0px"];
+	if (Math.abs(dxRight) >= 1) keyframes.right = [`${dxRight}px`, "0px"];
 	let anim: AnimationLike | null = null;
 	try {
-		const created = link.animate(
-			{ transform: [`translateY(${dy}px)`, "none"] },
-			{
-				duration: largeJump ? 320 : 420,
-				easing,
-				pseudoElement: "::before",
-				fill: "backwards",
-			},
-		);
+		const created = link.animate(keyframes, {
+			duration: largeJump ? 320 : 420,
+			easing,
+			pseudoElement: "::before",
+			fill: "backwards",
+		});
 		if (created && typeof created === "object") {
 			anim = created as AnimationLike;
 			anim.pause?.();
@@ -214,8 +226,11 @@ export function installRouteTransitions(
 	let pendingTarget: string | null = null;
 	let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 	let fromHasSidebar: boolean | null = null;
+	let fromHasNavPill = false;
 	let fromSidebarKey = "";
 	let fromPillTop: number | null = null;
+	let fromPillLeft: number | null = null;
+	let fromPillRight: number | null = null;
 	let fromScrollY = 0;
 	let fromContentTop: number | null = null;
 	let pendingFlip: PendingFlip | null = null;
@@ -391,6 +406,9 @@ export function installRouteTransitions(
 		fromHasSidebar = doc.querySelector
 			? Boolean(doc.querySelector(".VPNavBar.has-sidebar"))
 			: null;
+		fromHasNavPill = Boolean(
+			doc.querySelector?.(".VPNavBar .VPNavBarMenu .VPNavBarMenuLink.active"),
+		);
 		fromSidebarKey = sidebarLinks.join("\n");
 		const desktopSidebar = win.innerWidth >= DESKTOP_SIDEBAR_MIN_WIDTH;
 		const sameSidebar =
@@ -407,14 +425,18 @@ export function installRouteTransitions(
 					? "swap"
 					: null;
 		const vtType = classifyRouteTransition(currentPath, nextPath, hint, sidebarLinks);
-		fromPillTop = sameSidebar
-			? (activeSidebarLink()?.getBoundingClientRect?.().top ?? null)
-			: null;
+		const startPillRect = sameSidebar
+			? activeSidebarLink()?.getBoundingClientRect?.()
+			: undefined;
+		fromPillTop = typeof startPillRect?.top === "number" ? startPillRect.top : null;
+		fromPillLeft = typeof startPillRect?.left === "number" ? startPillRect.left : null;
+		fromPillRight = typeof startPillRect?.right === "number" ? startPillRect.right : null;
 
 		const clearAttr = setViewTransitionAttrs(doc, {
 			"data-vt": vtType,
 			"data-vt-layout": "same",
 			"data-vt-sidebar": initialSidebarMode,
+			"data-vt-nav-pill": null,
 		});
 		if (initialSidebarMode === "same") {
 			fromScrollY = Math.max(0, Math.round(win.scrollY ?? 0));
@@ -521,12 +543,34 @@ export function installRouteTransitions(
 						doc.documentElement?.setAttribute?.("data-vt-sidebar", sidebarMode);
 						finalSidebarSame = sidebarMode === "same";
 						if (finalSidebarSame && fromPillTop !== null) {
-							pendingFlip = prepareSidebarPillFlip(win, doc, fromPillTop);
+							pendingFlip = prepareSidebarPillFlip(
+								win,
+								doc,
+								fromPillTop,
+								fromPillLeft,
+								fromPillRight,
+							);
 						}
 					}
 				}
 			}
+			const toHasNavPill = Boolean(
+				doc.querySelector?.(".VPNavBar .VPNavBarMenu .VPNavBarMenuLink.active"),
+			);
+			if (
+				!finalSidebarSame &&
+				win.innerWidth >= DESKTOP_SIDEBAR_MIN_WIDTH &&
+				fromHasNavPill &&
+				toHasNavPill
+			) {
+				doc.documentElement?.setAttribute?.("data-vt-nav-pill", "glide");
+			} else {
+				doc.documentElement?.removeAttribute?.("data-vt-nav-pill");
+			}
+			fromHasNavPill = false;
 			fromPillTop = null;
+			fromPillLeft = null;
+			fromPillRight = null;
 			scrollHashTarget(doc, to);
 			if (finalSidebarSame) {
 				const toScrollY = Math.max(0, Math.round(win.scrollY ?? 0));

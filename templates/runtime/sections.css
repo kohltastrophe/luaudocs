@@ -22,13 +22,21 @@
 		opacity: 1;
 	}
 }
+@keyframes m3-hero-medallion-spin {
+	from {
+		transform: translate(-50%, -50%) rotate(0deg);
+	}
+	to {
+		transform: translate(-50%, -50%) rotate(360deg);
+	}
+}
 
-.VPLocalSearchBox .backdrop {
+.VPLocalSearchBox.VPLocalSearchBox .backdrop {
 	background-color: var(--m3-scrim);
 	backdrop-filter: none;
 	animation: m3-fade-in var(--m3-t-fx-fast) both;
 }
-.VPLocalSearchBox .shell {
+.VPLocalSearchBox.VPLocalSearchBox .shell {
 	padding: 16px;
 	gap: 12px;
 	background-color: var(--m3-surface-container);
@@ -53,9 +61,12 @@
 		@media (max-width: 767px) {
 			padding: 0 8px;
 		}
+		@media (min-width: 768px) {
+			min-block-size: 56px;
+		}
 		&:focus-within {
 			border-color: transparent;
-			outline: var(--m3-focus-width) solid var(--vp-c-brand-1);
+			outline: var(--m3-focus-width) solid var(--m3-focus-color);
 			outline-offset: -2px;
 		}
 	}
@@ -74,9 +85,11 @@
 		transition: var(--m3-tr-chip);
 		&:not([disabled]):hover {
 			background-color: var(--m3-hover-tint);
+			color: var(--vp-c-text-1);
 		}
 		&:not([disabled]):focus-visible {
 			background-color: var(--m3-focus-tint);
+			color: var(--vp-c-text-1);
 		}
 		&:not([disabled]):active {
 			background-color: var(--m3-press-tint);
@@ -119,6 +132,7 @@
 		}
 		&.selected {
 			border-color: transparent;
+			border-radius: var(--m3-shape-lg);
 			background-color: var(--m3-secondary-container);
 			& :is(.titles, .title, .title-icon) {
 				color: var(--m3-on-secondary-container) !important;
@@ -133,7 +147,7 @@
 		}
 	}
 }
-.VPLocalSearchBox .search-keyboard-shortcuts kbd {
+.VPLocalSearchBox.VPLocalSearchBox .search-keyboard-shortcuts kbd {
 	border: 0;
 	box-shadow: none;
 	border-radius: var(--m3-shape-xs);
@@ -156,9 +170,13 @@
 	text-wrap: balance;
 }
 /* Flat matte M3E MaterialShapes Cookie12Sided medallion framing hero images.
- * Override `--m3-hero-medallion-mask: none` in custom.css for non-square logos. */
+ * Override `--m3-hero-medallion-mask: none` (and `--m3-hero-medallion-animation: none`)
+ * in custom.css for non-square logos or static backdrops. */
 .VPHero .image-bg {
 	--m3-hero-medallion-bg: var(--m3-surface-container);
+	--m3-hero-medallion-spin: 56s;
+	--m3-hero-medallion-animation: m3-hero-medallion-spin var(--m3-hero-medallion-spin) linear
+		infinite;
 	--m3-hero-medallion-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M43.28 5.96 C46.89 2.00 53.11 2.00 56.72 5.96 C59.11 8.58 62.82 9.58 66.20 8.50 C71.30 6.87 76.70 9.99 77.84 15.22 C78.60 18.69 81.31 21.40 84.78 22.16 C90.01 23.30 93.13 28.70 91.50 33.80 C90.42 37.18 91.42 40.89 94.04 43.28 C98.00 46.89 98.00 53.11 94.04 56.72 C91.42 59.11 90.42 62.82 91.50 66.20 C93.13 71.30 90.01 76.70 84.78 77.84 C81.31 78.60 78.60 81.31 77.84 84.78 C76.70 90.01 71.30 93.13 66.20 91.50 C62.82 90.42 59.11 91.42 56.72 94.04 C53.11 98.00 46.89 98.00 43.28 94.04 C40.89 91.42 37.18 90.42 33.80 91.50 C28.70 93.13 23.30 90.01 22.16 84.78 C21.40 81.31 18.69 78.60 15.22 77.84 C9.99 76.70 6.87 71.30 8.50 66.20 C9.58 62.82 8.58 59.11 5.96 56.72 C2.00 53.11 2.00 46.89 5.96 43.28 C8.58 40.89 9.58 37.18 8.50 33.80 C6.87 28.70 9.99 23.30 15.22 22.16 C18.69 21.40 21.40 18.69 22.16 15.22 C23.30 9.99 28.70 6.87 33.80 8.50 C37.18 9.58 40.89 8.58 43.28 5.96 Z' fill='%23000'/%3E%3C/svg%3E")
 		center / contain no-repeat;
 	border-radius: 0;
@@ -167,6 +185,7 @@
 	filter: none;
 	-webkit-mask: var(--m3-hero-medallion-mask);
 	mask: var(--m3-hero-medallion-mask);
+	animation: var(--m3-hero-medallion-animation);
 }
 .VPHero .image-src {
 	padding: 40px;

@@ -263,9 +263,16 @@
 }
 
 .vp-doc div[class*="language-"],
+.vp-doc li div[class*="language-"],
 .vp-doc .vp-block {
 	margin: 16px 0;
 	border-radius: var(--m3-shape-lg);
+}
+.vp-doc .custom-block div[class*="language-"] {
+	border-radius: var(--m3-shape-md);
+}
+.vp-doc .custom-block .vp-code-group .tabs {
+	border-radius: var(--m3-shape-md) var(--m3-shape-md) 0 0;
 }
 .vp-doc div[class*="language-"] {
 	overflow: hidden;
@@ -427,7 +434,7 @@
 	}
 }
 .vp-code-group input:focus-visible + label {
-	outline: var(--m3-focus-width) solid var(--vp-c-brand-1);
+	outline: var(--m3-focus-width) solid var(--m3-focus-color);
 	outline-offset: -2px;
 }
 .vp-code-group > .blocks > .vp-block {
@@ -435,11 +442,9 @@
 	& > div[class*="language-"] {
 		display: block;
 		margin-top: 16px !important;
+		border-top-left-radius: var(--m3-shape-lg) !important;
+		border-top-right-radius: var(--m3-shape-lg) !important;
 		background-color: var(--m3-surface-container);
-		@media (min-width: 640px) {
-			border-top-left-radius: var(--m3-shape-lg) !important;
-			border-top-right-radius: var(--m3-shape-lg) !important;
-		}
 	}
 	& > .vp-code-block-title > div[class*="language-"] {
 		display: block;
@@ -556,7 +561,7 @@
 .vp-doc .luaudocs-trail p {
 	margin: 0 0 12px;
 	color: var(--vp-c-text-2);
-	font-size: 13px;
+	font-size: var(--m3-type-body-sm-size);
 	font-weight: var(--m3-wt-medium);
 	font-variation-settings: var(--m3-fvs-label);
 	line-height: 20px;
@@ -711,8 +716,9 @@
 		--m3-dur-spatial: 0.01ms;
 		--m3-dur-spatial-slow: 0.01ms;
 	}
-	.VPLocalSearchBox .backdrop,
-	.VPLocalSearchBox .shell,
+	.VPHero .image-bg,
+	.VPLocalSearchBox.VPLocalSearchBox .backdrop,
+	.VPLocalSearchBox.VPLocalSearchBox .shell,
 	.vp-doc :is(h1, h2, h3, h4):target {
 		animation: none;
 	}
@@ -753,7 +759,8 @@
 	.VPLocalNav .VPLocalNavOutlineDropdown .outline .outline-link {
 		padding-block: 11px;
 	}
-	.VPSidebar .VPSidebarItem.collapsible.is-link > .item > .caret {
+	.VPSidebar .VPSidebarItem.collapsible.is-link > .item > .caret,
+	.VPLocalSearchBox.VPLocalSearchBox .shell .search-actions button {
 		width: 44px;
 		height: 44px;
 	}
@@ -768,9 +775,9 @@
 	.VPNavScreen .VPNavScreenMenuLink,
 	.VPNavScreen .VPNavScreenMenuGroup,
 	.VPNavScreen .VPNavScreenAppearance,
-	.VPLocalSearchBox .shell,
-	.VPLocalSearchBox .search-bar,
-	.VPLocalSearchBox .result,
+	.VPLocalSearchBox.VPLocalSearchBox .shell,
+	.VPLocalSearchBox.VPLocalSearchBox .search-bar,
+	.VPLocalSearchBox.VPLocalSearchBox .result,
 	.VPFeature.VPFeature,
 	.VPDocFooter .pager-link,
 	.luaudocs-frame,
@@ -809,7 +816,8 @@
 	.VPSidebar .VPSidebarItem.collapsible.is-link.is-active > .item > .caret,
 	.VPLocalNav .VPLocalNavOutlineDropdown > button.open,
 	.VPLocalNav .VPLocalNavOutlineDropdown .outline .outline-link.active,
-	.VPLocalSearchBox .result.selected,
+	.VPDocAsideOutline.VPDocAsideOutline .outline-marker,
+	.VPLocalSearchBox.VPLocalSearchBox .result.selected,
 	.vp-code-group .tabs input:checked + label {
 		forced-color-adjust: none;
 		background-color: SelectedItem;

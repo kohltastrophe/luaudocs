@@ -116,6 +116,8 @@ html,
 	--m3-shape-lg: 16px;
 	--m3-shape-lg-inc: 20px;
 	--m3-shape-xl: 28px;
+	--m3-shape-xl-inc: 32px;
+	--m3-shape-xxl: 48px;
 	--m3-shape-full: 9999px;
 	--m3-shape-pill: 24px;
 	--m3-shape-pill-md: 22px;
@@ -126,9 +128,10 @@ html,
 	--m3-state-press: 10%;
 	--m3-focus-width: 3px;
 	--m3-focus-offset: 2px;
-	--m3-spring-fast-spatial: cubic-bezier(0.38, 1.38, 0.56, 1);
-	--m3-spring-default-spatial: cubic-bezier(0.38, 1.12, 0.22, 1);
-	--m3-spring-slow-spatial: cubic-bezier(0.38, 1.12, 0.22, 1);
+	--m3-focus-color: var(--m3-secondary);
+	--m3-spring-fast-spatial: cubic-bezier(0.42, 1.67, 0.21, 0.9);
+	--m3-spring-default-spatial: cubic-bezier(0.38, 1.21, 0.22, 1);
+	--m3-spring-slow-spatial: cubic-bezier(0.38, 1.21, 0.22, 1);
 	--m3-spring-fast-effects: cubic-bezier(0.2, 0, 0, 1);
 	--m3-spring-default-effects: cubic-bezier(0.2, 0, 0, 1);
 	--m3-spring-slow-effects: cubic-bezier(0.2, 0, 0, 1);
@@ -142,8 +145,10 @@ html,
 	--m3-dur-spatial-slow: 0.58s;
 	--m3-t-fx-fast: var(--m3-dur-effects-fast) var(--m3-spring-fast-effects);
 	--m3-t-fx: var(--m3-dur-effects) var(--m3-spring-default-effects);
+	--m3-t-fx-slow: var(--m3-dur-effects-slow) var(--m3-spring-slow-effects);
 	--m3-t-sp-fast: var(--m3-dur-spatial-fast) var(--m3-spring-fast-spatial);
 	--m3-t-sp: var(--m3-dur-spatial) var(--m3-spring-default-spatial);
+	--m3-t-sp-slow: var(--m3-dur-spatial-slow) var(--m3-spring-slow-spatial);
 	--m3-tr-color: background-color var(--m3-t-fx-fast), color var(--m3-t-fx-fast);
 	--m3-tr-surface: background-color var(--m3-t-fx-fast), border-radius var(--m3-t-sp-fast);
 	--m3-tr-chip: var(--m3-tr-color), --m3-btn-radius var(--m3-t-sp-fast);
@@ -171,6 +176,7 @@ html,
 	--m3-on-primary: #ffffff;
 	--m3-primary-container: color-mix(in oklab, var(--vp-c-brand-1) 14%, var(--m3-surface));
 	--m3-on-primary-container: color-mix(in oklab, var(--vp-c-brand-1) 58%, #0c101a);
+	--m3-secondary: color-mix(in oklab, var(--vp-c-brand-1) 24%, #464e62);
 	--m3-secondary-container: color-mix(in oklab, var(--vp-c-brand-1) 12%, var(--m3-surface-high));
 	--m3-on-secondary-container: color-mix(in oklab, var(--vp-c-brand-1) 46%, var(--vp-c-text-1));
 	--m3-outline: color-mix(in oklab, var(--vp-c-text-1) 46%, var(--m3-surface));
@@ -307,6 +313,7 @@ html,
 		var(--m3-surface-container)
 	);
 	--m3-on-primary-container: color-mix(in oklab, var(--vp-c-brand-1) 42%, #fff);
+	--m3-secondary: color-mix(in oklab, var(--vp-c-brand-1) 24%, #b6c0d6);
 	--m3-secondary-container: color-mix(in oklab, var(--vp-c-brand-1) 18%, var(--m3-surface-high));
 	--m3-on-secondary-container: color-mix(in oklab, var(--vp-c-brand-1) 36%, var(--vp-c-text-1));
 	--m3-outline: color-mix(in oklab, var(--vp-c-text-1) 46%, var(--m3-surface));
@@ -412,6 +419,7 @@ html,
 	:root {
 		--m3-primary-container: oklch(from var(--vp-c-brand-1) 0.905 min(c * 0.42, 0.075) h);
 		--m3-on-primary-container: oklch(from var(--vp-c-brand-1) 0.3 min(c * 0.78, 0.14) h);
+		--m3-secondary: oklch(from var(--vp-c-brand-1) 0.44 min(c * 0.24, 0.048) h);
 		--m3-secondary-container: oklch(from var(--vp-c-brand-1) 0.892 min(c * 0.16, 0.03) h);
 		--m3-on-secondary-container: oklch(from var(--vp-c-brand-1) 0.25 min(c * 0.24, 0.048) h);
 	}
@@ -420,6 +428,7 @@ html,
 		--m3-on-primary: oklch(from var(--vp-c-brand-1) 0.14 min(c * 0.25, 0.042) h);
 		--m3-primary-container: oklch(from var(--vp-c-brand-1) 0.3 min(c * 0.54, 0.105) h);
 		--m3-on-primary-container: oklch(from var(--vp-c-brand-1) 0.91 min(c * 0.42, 0.08) h);
+		--m3-secondary: oklch(from var(--vp-c-brand-1) 0.78 min(c * 0.24, 0.045) h);
 		--m3-secondary-container: oklch(from var(--vp-c-brand-1) 0.285 min(c * 0.22, 0.04) h);
 		--m3-on-secondary-container: oklch(from var(--vp-c-brand-1) 0.91 min(c * 0.2, 0.038) h);
 	}
@@ -583,6 +592,6 @@ body {
 	background: color-mix(in oklab, var(--vp-c-brand-1) 24%, transparent);
 }
 :focus-visible {
-	outline: var(--m3-focus-width) solid var(--vp-c-brand-1);
+	outline: var(--m3-focus-width) solid var(--m3-focus-color);
 	outline-offset: var(--m3-focus-offset);
 }

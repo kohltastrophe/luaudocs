@@ -69,7 +69,13 @@ export interface TransitionHost {
 }
 
 export type RectElementLike = {
-	getBoundingClientRect?: () => { top: number; bottom?: number; height?: number };
+	getBoundingClientRect?: () => {
+		top: number;
+		left?: number;
+		right?: number;
+		bottom?: number;
+		height?: number;
+	};
 };
 
 export function defaultTransitionHost(): TransitionHost {
@@ -82,7 +88,7 @@ export function isExpectedTransitionError(error: unknown): boolean {
 		typeof error === "object" && error !== null && "name" in error
 			? (error as { name?: unknown }).name
 			: undefined;
-	return name === "AbortError" || name === "InvalidStateError";
+	return name === "AbortError" || name === "InvalidStateError" || name === "TimeoutError";
 }
 
 let vtSeq = 0;
@@ -136,6 +142,7 @@ export function setViewTransitionAttrs(
 		root?.removeAttribute?.("data-vt");
 		root?.removeAttribute?.("data-vt-layout");
 		root?.removeAttribute?.("data-vt-sidebar");
+		root?.removeAttribute?.("data-vt-nav-pill");
 		root?.style?.removeProperty?.("--m3-vt-scroll-y");
 		root?.style?.removeProperty?.("--m3-vt-old-y");
 		root?.style?.removeProperty?.("--m3-vt-clip-top");
@@ -189,6 +196,7 @@ export async function runAppearanceTransition(
 		"data-vt": "appearance",
 		"data-vt-layout": null,
 		"data-vt-sidebar": null,
+		"data-vt-nav-pill": null,
 	});
 	const transition = doc.startViewTransition(async () => {
 		toggle();

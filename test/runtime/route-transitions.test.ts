@@ -21,6 +21,7 @@ afterEach(() => {
 	document.documentElement.removeAttribute("data-vt");
 	document.documentElement.removeAttribute("data-vt-layout");
 	document.documentElement.removeAttribute("data-vt-sidebar");
+	document.documentElement.removeAttribute("data-vt-nav-pill");
 	document.documentElement.style.cssText = "";
 });
 
@@ -1094,10 +1095,16 @@ describe("installRouteTransitions", () => {
 		await flush();
 		expect(transitions[2]!.updateResolved).toBe(false);
 
-		// Stale AbortError from Transition #2's ready promise must NOT cancel/resolve Transition #3
+		// Stale AbortError / TimeoutError from Transition #2's ready promise must NOT cancel/resolve Transition #3
 		const abortErr = new Error("aborted");
 		abortErr.name = "AbortError";
 		transitions[1]!.rejectReady(abortErr);
+		await flush();
+		expect(transitions[2]!.updateResolved).toBe(false);
+
+		const timeoutErr = new Error("timeout");
+		timeoutErr.name = "TimeoutError";
+		transitions[0]!.rejectReady(timeoutErr);
 		await flush();
 		expect(transitions[2]!.updateResolved).toBe(false);
 
@@ -1116,17 +1123,173 @@ describe("installRouteTransitions", () => {
 		expect(flipEvents).toContain("cancel:3");
 	});
 
-	it("keeps ::view-transition non-blocking and opts same-sidebar root out of snapshot capture in transitions.css", () => {
-		const css = readFileSync(
+	it("sets data-vt-nav-pill=glide only when switching between active desktop nav tabs and clears it on finish", async () => {
+		const attrs = new Map<string, string>();
+		let hasActiveNavPill = true;
+		let sidebarHrefs = ["/guide/getting-started"];
+		let finishTransition!: () => void;
+		const router: RouterLike = { route: { path: "/guide/getting-started" } };
+		const dispose = installRouteTransitions(router, {
+			document: {
+				documentElement: {
+					setAttribute: (k, v) => attrs.set(k, v),
+					removeAttribute: (k) => attrs.delete(k),
+					style: { setProperty: () => {}, removeProperty: () => {} },
+				},
+				querySelector: (sel) => {
+					if (sel === ".VPNavBar.has-sidebar") return {};
+					if (sel === ".VPNavBar .VPNavBarMenu .VPNavBarMenuLink.active") {
+						return hasActiveNavPill ? {} : null;
+					}
+					return null;
+				},
+				querySelectorAll: () => sidebarHrefs.map((href) => ({ getAttribute: () => href })),
+				startViewTransition: (cb) => {
+					const updateDone = Promise.resolve(cb());
+					const finished = new Promise<void>((res) => {
+						finishTransition = res;
+					});
+					return { ready: Promise.resolve(), finished: updateDone.then(() => finished) };
+				},
+			},
+			window: {
+				innerWidth: 1280,
+				innerHeight: 800,
+				location: { pathname: "/guide/getting-started" },
+				matchMedia: () => ({ matches: false }),
+			},
+		});
+
+		const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+
+		// Guide -> API (both have active nav pill, sidebar swaps): sets data-vt-nav-pill=glide before finish, clears after
+		await router.onAfterPageLoad!("/api/");
+		expect(attrs.has("data-vt-nav-pill")).toBe(false);
+		sidebarHrefs = ["/api/Flux"];
+		await router.onAfterRouteChange!("/api/");
+		expect(attrs.get("data-vt-nav-pill")).toBe("glide");
+		finishTransition();
+		await flush();
+		expect(attrs.has("data-vt-nav-pill")).toBe(false);
+
+		// API -> Home (no active nav pill on Home): omits data-vt-nav-pill so :only-child fades cleanly
+		await router.onAfterPageLoad!("/");
+		hasActiveNavPill = false;
+		sidebarHrefs = [];
+		await router.onAfterRouteChange!("/");
+		expect(attrs.has("data-vt-nav-pill")).toBe(false);
+		finishTransition();
+		await flush();
+
+		dispose();
+	});
+
+	it("morphs left/right insets alongside translateY when sidebar pill FLIP crosses nesting levels", async () => {
+		const attrs = new Map<string, string>();
+		const frames: Record<string, string[]>[] = [];
+		let pillRect = { top: 120, left: 20, right: 252 };
+		let resolveReady!: () => void;
+		let finishTransition!: () => void;
+		const router: RouterLike = { route: { path: "/guide/a" } };
+		const dispose = installRouteTransitions(router, {
+			document: {
+				documentElement: {
+					setAttribute: (k, v) => attrs.set(k, v),
+					removeAttribute: (k) => attrs.delete(k),
+					style: { setProperty: () => {}, removeProperty: () => {} },
+				},
+				querySelector: (sel) => {
+					if (sel === ".VPNavBar.has-sidebar") return {};
+					if (sel === ".VPSidebar .VPSidebarItem.is-active > .item > .link") {
+						return {
+							getBoundingClientRect: () => pillRect,
+							animate: (kf: Record<string, string[]>) => {
+								frames.push(kf);
+								return { pause: () => {}, play: () => {}, cancel: () => {} };
+							},
+						};
+					}
+					return null;
+				},
+				querySelectorAll: () => [
+					{ getAttribute: () => "/guide/a" },
+					{ getAttribute: () => "/guide/b" },
+				],
+				startViewTransition: (cb) => {
+					const updateDone = Promise.resolve(cb());
+					const ready = new Promise<void>((res) => {
+						resolveReady = res;
+					});
+					const finished = new Promise<void>((res) => {
+						finishTransition = res;
+					});
+					return { ready, finished: updateDone.then(() => finished) };
+				},
+			},
+			window: {
+				innerWidth: 1280,
+				innerHeight: 800,
+				location: { pathname: "/guide/a" },
+				matchMedia: () => ({ matches: false }),
+			},
+		});
+
+		// Top-level (left:20, right:252) -> nested (left:38, right:252): expands left inset without shifting right edge
+		await router.onAfterPageLoad!("/guide/b");
+		pillRect = { top: 184, left: 38, right: 252 };
+		await router.onAfterRouteChange!("/guide/b");
+		resolveReady();
+		finishTransition();
+		await new Promise<void>((r) => setTimeout(r, 0));
+
+		// Nested (left:38, right:252) -> top-level split-button (left:20, right:218): morphs both left & right insets
+		await router.onAfterPageLoad!("/guide/a");
+		pillRect = { top: 120, left: 20, right: 218 };
+		await router.onAfterRouteChange!("/guide/a");
+		resolveReady();
+		finishTransition();
+		await new Promise<void>((r) => setTimeout(r, 0));
+
+		expect(frames).toEqual([
+			{ transform: ["translateY(-64px)", "none"], left: ["-18px", "0px"] },
+			{
+				transform: ["translateY(64px)", "none"],
+				left: ["18px", "0px"],
+				right: ["-34px", "0px"],
+			},
+		]);
+		dispose();
+	});
+
+	it("keeps ::view-transition non-blocking, avoids live border-radius:0 nav-pill flashes, and uses centered ::before outline rails", () => {
+		const transitionsCss = readFileSync(
 			resolve(import.meta.dirname, "../../templates/runtime/transitions.css"),
 			"utf8",
 		);
-		expect(css).toMatch(/::view-transition\s*\{[^}]*pointer-events:\s*none;/);
-		expect(css).toMatch(
+		const localNavCss = readFileSync(
+			resolve(import.meta.dirname, "../../templates/runtime/local-nav.css"),
+			"utf8",
+		);
+		expect(transitionsCss).toMatch(/::view-transition\s*\{[^}]*pointer-events:\s*none;/);
+		expect(transitionsCss).toMatch(
 			/html\[data-vt\^="route-"\]\[data-vt-sidebar="same"\]\s*\{\s*view-transition-name:\s*none;/,
 		);
-		expect(css).toMatch(
-			/html\[data-vt\^="route-"\]\[data-vt-sidebar="same"\]::view-transition\s*\{\s*background-color:\s*transparent;/,
+		expect(transitionsCss).toMatch(
+			/html\[data-vt\^="route-"\]\[data-vt-sidebar="same"\]::view-transition\s*\{\s*background-color:\s*transparent;\s*clip-path:\s*inset\(/,
+		);
+		// Live nav pill never flattens to a sharp rectangle during transitions
+		expect(transitionsCss).not.toMatch(/m3-nav-pill;\s*border-radius:\s*0/);
+		expect(transitionsCss).toMatch(
+			/html\[data-vt-nav-pill="glide"\]::view-transition-group\(m3-nav-pill\)\s*\{[^}]*background-color:\s*var\(--m3-secondary-container\);/,
+		);
+		// Open collapsible sidebar items unclip during same-sidebar pill FLIP
+		expect(transitionsCss).toMatch(/html\[data-vt-sidebar="same"\][^}]*overflow:\s*visible;/);
+		// Aside outline uses border-left: 0 + centered ::before track instead of border-left
+		expect(localNavCss).toMatch(
+			/\.VPDocAsideOutline\.VPDocAsideOutline\s+\.content\s*\{[^}]*border-left:\s*0;/,
+		);
+		expect(localNavCss).toMatch(
+			/\.VPDocAsideOutline\.VPDocAsideOutline\s+\.outline-marker\s*\{[^}]*left:\s*0;[^}]*width:\s*3px;/,
 		);
 	});
 });

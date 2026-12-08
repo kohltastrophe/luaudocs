@@ -134,7 +134,14 @@ html[data-vt] .VPSwitch.VPSwitchAppearance .icon [class^="vpi-"] {
 		.VPNavBarMenu
 		.VPNavBarMenuLink.active::before {
 		view-transition-name: m3-nav-pill;
-		border-radius: 0;
+	}
+	/* Allow the WAAPI-gliding sidebar pill to cross collapsible group boundaries cleanly. */
+	html[data-vt-sidebar="same"]
+		.VPSidebar
+		.VPSidebarItem.collapsible:not(.collapsed)
+		> .items
+		> li {
+		overflow: visible;
 	}
 	html[data-vt^="route-"]:not([data-vt-sidebar="same"]) .VPSidebar {
 		view-transition-name: m3-sidebar;
@@ -214,9 +221,11 @@ html[data-vt^="route-"]::view-transition-new(root) {
 ::view-transition-group(m3-nav-pill) {
 	z-index: 33;
 	border-radius: var(--m3-shape-pill-sm);
-	overflow: clip;
 	animation-duration: var(--m3-dur-spatial);
 	animation-timing-function: var(--m3-spring-default-spatial);
+}
+html[data-vt-nav-pill="glide"]::view-transition-group(m3-nav-pill) {
+	background-color: var(--m3-secondary-container);
 }
 ::view-transition-group(m3-nav-menu) {
 	z-index: 35;
@@ -240,10 +249,10 @@ html[data-vt^="route-"]::view-transition-new(root) {
 }
 ::view-transition-old(m3-local-nav):only-child {
 	opacity: 1;
-	animation: m3-vt-fade-out 100ms var(--m3-ease-exit) both;
+	animation: m3-vt-fade-out 90ms var(--m3-ease-exit) both;
 }
 ::view-transition-new(m3-local-nav):only-child {
-	animation: m3-vt-fade-in var(--m3-dur-effects) var(--m3-spring-default-effects) 40ms both;
+	animation: m3-vt-fade-in var(--m3-dur-effects) var(--m3-spring-default-effects) 80ms both;
 }
 
 /* Top-nav menu labels sit crisply above the gliding pill without double-compositing */
@@ -258,7 +267,8 @@ html[data-vt^="route-"]::view-transition-new(root) {
 	mix-blend-mode: normal;
 }
 
-/* Top-nav active pill: pure background fill clipped by vector group radius */
+/* Top-nav active pill: pure vector group box when gliding between tabs; rounded
+ * element snapshot when entering/exiting a tabless route (e.g. Home <-> Guide). */
 ::view-transition-old(m3-nav-pill) {
 	animation: none;
 	opacity: 0;
@@ -273,13 +283,16 @@ html[data-vt^="route-"]::view-transition-new(root) {
 	height: 100%;
 	mix-blend-mode: normal;
 }
+html[data-vt-nav-pill="glide"]::view-transition-old(m3-nav-pill),
+html[data-vt-nav-pill="glide"]::view-transition-new(m3-nav-pill) {
+	opacity: 0;
+	animation: none;
+}
 ::view-transition-old(m3-nav-pill):only-child {
 	opacity: 1;
-	clip-path: inset(0 round var(--m3-shape-pill-sm));
 	animation: m3-vt-fade-out 100ms var(--m3-ease-exit) both;
 }
 ::view-transition-new(m3-nav-pill):only-child {
-	clip-path: inset(0 round var(--m3-shape-pill-sm));
 	animation:
 		m3-vt-fade-in var(--m3-dur-effects-fast) var(--m3-spring-fast-effects) both,
 		m3-vt-pill-in var(--m3-dur-spatial) var(--m3-spring-default-spatial) both;
@@ -299,10 +312,10 @@ html[data-vt^="route-"]::view-transition-new(root) {
 }
 ::view-transition-old(m3-sidebar):only-child {
 	opacity: 1;
-	animation: m3-vt-fade-out 100ms var(--m3-ease-exit) both;
+	animation: m3-vt-fade-out 90ms var(--m3-ease-exit) both;
 }
 ::view-transition-new(m3-sidebar):only-child {
-	animation: m3-vt-fade-in var(--m3-dur-effects) var(--m3-spring-default-effects) 40ms both;
+	animation: m3-vt-fade-in var(--m3-dur-effects) var(--m3-spring-default-effects) 80ms both;
 }
 
 /* Sidebar nav items (only split from m3-sidebar when both routes have a sidebar):
@@ -339,16 +352,16 @@ html[data-vt-sidebar="swap"]::view-transition-new(m3-sidebar-nav) {
 	mix-blend-mode: normal;
 }
 ::view-transition-new(m3-aside) {
-	animation: m3-vt-fade-in 180ms var(--m3-spring-default-effects) 40ms both;
+	animation: m3-vt-fade-in 180ms var(--m3-spring-default-effects) 80ms both;
 	mix-blend-mode: normal;
 }
 
-/* M3E Fade Through (cross-section jumps: clean cross-fade, zero vertical bounce) */
+/* M3E Fade Through (cross-section jumps: sequential fade-out then fade-in, zero overlap ghosting) */
 html[data-vt="route-fade"]::view-transition-old(root) {
-	animation: m3-vt-fade-out 100ms var(--m3-ease-exit) both;
+	animation: m3-vt-fade-out 90ms var(--m3-ease-exit) both;
 }
 html[data-vt="route-fade"]::view-transition-new(root) {
-	animation: m3-vt-fade-in var(--m3-dur-effects) var(--m3-spring-default-effects) 40ms both;
+	animation: m3-vt-fade-in var(--m3-dur-effects) var(--m3-spring-default-effects) 80ms both;
 }
 
 /* M3E Shared Axis X (narrow screens, sequential prev/next & browser back/forward) */
@@ -380,6 +393,7 @@ html[data-vt="route-backward"]::view-transition-new(root) {
 	}
 	html[data-vt^="route-"][data-vt-sidebar="same"]::view-transition {
 		background-color: transparent;
+		clip-path: inset(calc(var(--vp-nav-height, 64px) + var(--vp-layout-top-height, 0px)) 0 0 0);
 	}
 	::view-transition-old(m3-content),
 	::view-transition-new(m3-content) {

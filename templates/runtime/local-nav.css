@@ -294,12 +294,25 @@
 	}
 }
 
-.VPDocAsideOutline .content {
-	border-left: 2px solid color-mix(in oklab, var(--m3-outline-variant) 55%, transparent);
-	padding-left: 16px;
+.VPDocAsideOutline.VPDocAsideOutline .content {
+	position: relative;
+	border-left: 0;
+	padding: 0 10px 0 18px;
+	&::before {
+		content: "";
+		position: absolute;
+		top: 6px;
+		bottom: 6px;
+		left: 1px;
+		width: 1px;
+		border-radius: var(--m3-shape-full);
+		background-color: color-mix(in oklab, var(--m3-outline-variant) 75%, transparent);
+		pointer-events: none;
+	}
 }
-.VPDocAsideOutline .outline-marker {
-	left: -2px;
+.VPDocAsideOutline.VPDocAsideOutline .outline-marker {
+	left: 0;
+	z-index: 1;
 	width: 3px;
 	border-radius: var(--m3-shape-full);
 	transition:
@@ -307,12 +320,15 @@
 		background-color var(--m3-t-fx),
 		opacity var(--m3-t-fx-fast);
 }
-.VPDocAsideOutline .outline-title {
+.VPDocAsideOutline.VPDocAsideOutline .outline-title {
 	font-size: var(--m3-type-label-lg-size);
 	font-weight: var(--m3-wt-emphasized);
 	font-variation-settings: var(--m3-fvs-label);
 }
-.VPDocOutlineItem .outline-link {
+.VPDocAsideOutline.VPDocAsideOutline .VPDocOutlineItem.nested {
+	padding-right: 0;
+}
+.VPDocOutlineItem.VPDocOutlineItem .outline-link {
 	--m3-btn-radius: var(--m3-shape-pill-xs);
 	--m3-grad: 0;
 	border-radius: var(--m3-btn-radius);

@@ -27,6 +27,7 @@ export interface SchemeTokens {
 	onPrimary: string;
 	primaryContainer: string;
 	onPrimaryContainer: string;
+	secondary: string;
 	secondaryContainer: string;
 	onSecondaryContainer: string;
 	surfaceLowest: string;
@@ -466,6 +467,13 @@ function buildScheme(
 		(fg) => contrastRatio(fg, primaryContainer) >= 7.5,
 	);
 
+	const secondary = solveLightness(
+		isLight ? 0.46 : 0.78,
+		isLight ? Math.min(cSeed * 0.24, 0.048) : Math.min(cSeed * 0.24, 0.045),
+		h,
+		isLight ? -1 : 1,
+		(fg) => contrastRatio(fg, surfaceHigh) >= 4.65 && contrastRatio(fg, surface) >= 4.65,
+	);
 	const secondaryContainer = quantize(
 		oklchToRgb(
 			isLight ? 0.892 : 0.285,
@@ -497,6 +505,7 @@ function buildScheme(
 		onPrimary: rgbToHex(onPrimaryRgb),
 		primaryContainer: rgbToHex(primaryContainer),
 		onPrimaryContainer: rgbToHex(onPrimaryContainer),
+		secondary: rgbToHex(secondary),
 		secondaryContainer: rgbToHex(secondaryContainer),
 		onSecondaryContainer: rgbToHex(onSecondaryContainer),
 		surfaceLowest: rgbToHex(surfaceLowest),
@@ -568,6 +577,7 @@ export function schemeToCssDecls(s: SchemeTokens): string[] {
 		`\t--m3-on-primary: ${s.onPrimary};`,
 		`\t--m3-primary-container: ${s.primaryContainer};`,
 		`\t--m3-on-primary-container: ${s.onPrimaryContainer};`,
+		`\t--m3-secondary: ${s.secondary};`,
 		`\t--m3-secondary-container: ${s.secondaryContainer};`,
 		`\t--m3-on-secondary-container: ${s.onSecondaryContainer};`,
 		`\t--m3-surface-lowest: ${s.surfaceLowest};`,

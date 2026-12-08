@@ -47,6 +47,8 @@ describe("M3E color solver properties", () => {
 					expect(
 						ratio(scheme.onSecondaryContainer, scheme.secondaryContainer),
 					).toBeGreaterThanOrEqual(7.0);
+					expect(ratio(scheme.secondary, scheme.surface)).toBeGreaterThanOrEqual(4.5);
+					expect(ratio(scheme.secondary, scheme.surfaceHigh)).toBeGreaterThanOrEqual(4.5);
 					expect(ratio(scheme.text2, scheme.surfaceHigh)).toBeGreaterThanOrEqual(5.5);
 					expect(ratio(scheme.text3, scheme.surfaceHigh)).toBeGreaterThanOrEqual(4.5);
 				}

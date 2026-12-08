@@ -29,7 +29,7 @@
 		}
 		&:focus-within {
 			background-color: var(--m3-surface-high);
-			outline: var(--m3-focus-width) solid var(--vp-c-brand-1);
+			outline: var(--m3-focus-width) solid var(--m3-focus-color);
 			outline-offset: -2px;
 		}
 	}
@@ -245,7 +245,7 @@
 				--m3-grad: 28;
 			}
 			&:has(.luaudocs-tree-link:focus-visible) {
-				outline: var(--m3-focus-width) solid var(--vp-c-brand-1);
+				outline: var(--m3-focus-width) solid var(--m3-focus-color);
 				outline-offset: -2px;
 			}
 		}

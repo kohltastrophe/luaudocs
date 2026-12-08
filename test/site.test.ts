@@ -609,6 +609,7 @@ describe("guides sidebar and page trails", () => {
 
 		const accentCss = readFileSync(join(docsDir, ".vitepress/generated/accent.css"), "utf8");
 		expect(accentCss).toContain("--vp-c-brand-1: #");
+		expect(accentCss).toContain("--m3-secondary: #");
 		expect(accentCss).toContain("--m3-secondary-container: #");
 		expect(accentCss).toContain("--vp-c-text-1: #");
 		expect(accentCss).toContain("linear-gradient(135deg, #0066ee 0%, #00a870 100%)");
