@@ -2,6 +2,19 @@
 
 Notable changes to LuauDocs, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html). While the major version is 0, a minor bump may include breaking changes.
 
+## [0.6.0] - 2026-12-08
+
+### Added
+
+- Polish M3E 1.5.0 runtime, View Transitions, and TonalSpot solver. ([734e6f2](https://github.com/kohltastrophe/luaudocs/commit/734e6f224829950de2d2ea13562cf7e01ca9044b))
+- Infer project metadata and add declarative site branding. ([0c7cca8](https://github.com/kohltastrophe/luaudocs/commit/0c7cca8103c0ef4c6b5e04ebeb3b4c94343b7ffc))
+- Support named entries and hide unsurfaced internal modules. ([92ca326](https://github.com/kohltastrophe/luaudocs/commit/92ca32602c8064e204d95fbe728a132f8914c1a1))
+- Add single-pass check command. ([5eb9847](https://github.com/kohltastrophe/luaudocs/commit/5eb98479b9155e77dbdf04d88da5a1275f04a2cf))
+
+### Fixed
+
+- Ignore generated public/_headers in site gitignore. ([72172bf](https://github.com/kohltastrophe/luaudocs/commit/72172bf699baa1d39f67dc6a5d54326cbd0b2f41))
+
 ## [0.5.0] - 2026-12-07
 
 ### Added
@@ -79,6 +92,7 @@ Notable changes to LuauDocs, newest first. The format follows [Keep a Changelog]
 
 - Add Luau documentation extractor, static site generator, and CLI.
 
+[0.6.0]: https://github.com/kohltastrophe/luaudocs/releases/tag/v0.6.0
 [0.5.0]: https://github.com/kohltastrophe/luaudocs/releases/tag/v0.5.0
 [0.4.0]: https://github.com/kohltastrophe/luaudocs/releases/tag/v0.4.0
 [0.3.2]: https://github.com/kohltastrophe/luaudocs/releases/tag/v0.3.2
