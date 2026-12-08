@@ -99,6 +99,7 @@ export type ModuleEntry = {
 	id: string,
 	name: string,
 	instancePath: { string },
+	internal: boolean?,
 	doc: string?,
 	aliasOf: string?,
 	classes: { ClassEntry },

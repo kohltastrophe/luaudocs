@@ -40,9 +40,11 @@ export type ModuleData = {
 	localExternals: { [string]: requiresMod.External },
 	surfacedRequires: { SymValue }?,
 }
+export type EntryName = { dir: string, name: string }
 export type BuildOpts = {
 	include: { string }?,
 	exclude: { string }?,
+	entryNames: { EntryName }?,
 	cacheDir: string?,
 	irMap: { [string]: string }?,
 	buildCachedModel: any?,
@@ -71,7 +73,31 @@ local function layoutPath(root: string, absPath: string): { string }
 	return parts
 end
 
-function graph.instancePath(proj: Project, absPath: string): { string }
+function graph.instancePath(proj: Project, absPath: string, entryNames: { EntryName }?): { string }
+	if entryNames ~= nil then
+		local normAbs = util.normPath(absPath)
+		local absKey = util.canonicalKey(normAbs)
+		local best: EntryName? = nil
+		for _, en in entryNames do
+			local enKey = util.canonicalKey(en.dir)
+			if absKey == enKey or not util.isOutsideRoot(en.dir, normAbs) then
+				if best == nil or #en.dir > #best.dir then
+					best = en
+				end
+			end
+		end
+		if best ~= nil then
+			if util.canonicalKey(best.dir) == absKey then
+				return { best.name }
+			end
+			local rel = layoutPath(best.dir, normAbs)
+			local out: { string } = { best.name }
+			for _, seg in rel do
+				table.insert(out, seg)
+			end
+			return out
+		end
+	end
 	return (if proj.rojoRoot ~= nil then requiresMod.instancePath(proj, absPath) else nil)
 		or layoutPath(proj.root, absPath)
 end
@@ -132,8 +158,8 @@ function graph.build(proj: Project, entryAbsPaths: { string }, diag: Collector, 
 	local queue, queued, lazyPaths = {} :: { string }, {} :: { [string]: boolean }, {} :: { [string]: string }
 	local includePats = if opts ~= nil and opts.include ~= nil and #opts.include > 0 then opts.include else nil
 	local excludePats = if opts ~= nil and opts.exclude ~= nil and #opts.exclude > 0 then opts.exclude else nil
-	local cacheDir, irMap, buildCachedModel =
-		opts and opts.cacheDir, opts and opts.irMap, opts and opts.buildCachedModel
+	local cacheDir, irMap, buildCachedModel, entryNames =
+		opts and opts.cacheDir, opts and opts.irMap, opts and opts.buildCachedModel, opts and opts.entryNames
 
 	local entryDirs: { string } = {}
 	for _, entry in entryAbsPaths do
@@ -191,8 +217,11 @@ function graph.build(proj: Project, entryAbsPaths: { string }, diag: Collector, 
 	end
 
 	local function evaluateModule(absPath: string, isLazy: boolean): ModuleData
-		local id, name, instPath =
-			util.relPath(proj.root, absPath), requiresMod.instanceName(proj, absPath), graph.instancePath(proj, absPath)
+		local id = util.relPath(proj.root, absPath)
+		local instPath = graph.instancePath(proj, absPath, entryNames)
+		local name = if entryNames ~= nil and #instPath > 0
+			then instPath[#instPath]
+			else requiresMod.instanceName(proj, absPath)
 		local excluded, outside = isExcludedId(id), isOutsideEntries(absPath)
 		local mod: ModuleData = {
 			id = id,

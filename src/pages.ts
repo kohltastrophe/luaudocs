@@ -410,6 +410,7 @@ function listedTypeIds(model: DocModel, includePrivate: boolean): Set<string> {
 		for (const s of segs ?? []) if (typeof s !== "string") add(s.id);
 	};
 	for (const m of model.modules) {
+		if (m.internal && !includePrivate) continue;
 		for (const t of m.types) if (t.exported || t.kind === "typefunction") add(t.id);
 		for (const mem of [...m.members, ...m.classes.flatMap((c) => c.members)]) {
 			if (isVis(mem, includePrivate))
@@ -570,6 +571,7 @@ export function buildPages(model: DocModel, config: LuauDocsConfig): BuildResult
 
 	for (const module of model.modules) {
 		if (module.aliasOf !== undefined) continue;
+		if (module.internal && !inc) continue;
 		const primary: PageSection = {
 			name: "",
 			container: module.name,

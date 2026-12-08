@@ -47,6 +47,20 @@ local function copyAliases(src: any, dst: { [string]: string | boolean })
 	end
 end
 
+local function parseEntryNames(rootAbs: string, src: any): { graphMod.EntryName }?
+	if type(src) ~= "table" then
+		return nil
+	end
+	local out: { graphMod.EntryName } = {}
+	for k, v in src do
+		if type(k) == "string" and type(v) == "string" and k ~= "" and v ~= "" then
+			local dir = util.normPath(if util.isAbsolute(k) then k else util.joinPath(rootAbs, k))
+			table.insert(out, { dir = dir, name = v })
+		end
+	end
+	return if #out > 0 then out else nil
+end
+
 local function runWorkerManifest(manifestPath: string)
 	local m = loadJsonFile(manifestPath, "worker manifest")
 	if type(m.root) ~= "string" then
@@ -54,6 +68,7 @@ local function runWorkerManifest(manifestPath: string)
 	end
 	local rootAbs, aliases = util.resolvePath(m.root), {} :: { [string]: string | boolean }
 	copyAliases(m.aliases, aliases)
+	local entryNames = parseEntryNames(rootAbs, m.entryNames)
 	local proj, projErr =
 		requiresMod.load(rootAbs, { projectFile = normalizeProjectFile(rootAbs, m.projectFile), aliases = aliases })
 	if proj == nil or projErr ~= nil then
@@ -67,10 +82,11 @@ local function runWorkerManifest(manifestPath: string)
 			local source = util.readFileSafe(absPath)
 			if source ~= nil then
 				local sourceHash = util.sha256Hex(source)
-				local id, name, instPath =
-					util.relPath(rootAbs, absPath),
-					requiresMod.instanceName(proj, absPath),
-					graphMod.instancePath(proj, absPath)
+				local id = util.relPath(rootAbs, absPath)
+				local instPath = graphMod.instancePath(proj, absPath, entryNames)
+				local name = if entryNames ~= nil and #instPath > 0
+					then instPath[#instPath]
+					else requiresMod.instanceName(proj, absPath)
 				local fileIR = irMod.extract(id, name, instPath, source, sourceHash, modelMod.buildCachedModel)
 				local cachePath = if cacheDir ~= nil
 					then irMod.cachePath(cacheDir, id, name, instPath, sourceHash)
@@ -91,6 +107,7 @@ local args = util.argsAfterSeparator(process.args)
 local root: string?, projectFile: string?, cacheDir: string?, outFile: string?, workerManifest: string?, finalizeManifest: string? =
 	nil, nil, nil, nil, nil, nil
 local entries: { string }, includes: { string }, excludes: { string } = {}, {}, {}
+local entryNameMap: { [string]: string } = {}
 local aliases: { [string]: string | boolean } = {}
 local includePrivate, reportUndocumented, pretty = false, false, false
 
@@ -108,6 +125,17 @@ while i <= #args do
 		root = nextVal()
 	elseif arg == "--entry" then
 		table.insert(entries, nextVal())
+	elseif arg == "--entry-name" then
+		local spec = nextVal()
+		local eq = spec:find("=", 1, true)
+		if eq == nil then
+			fail("invalid --entry-name: " .. spec)
+		end
+		local ep, en = util.trim(spec:sub(1, eq - 1)), util.trim(spec:sub(eq + 1))
+		if ep == "" or en == "" then
+			fail("invalid --entry-name: " .. spec)
+		end
+		entryNameMap[ep] = en
 	elseif arg == "--project-file" or arg == "--project" then
 		projectFile = nextVal()
 	elseif arg == "--alias" then
@@ -165,6 +193,13 @@ if finalizeManifest ~= nil then
 		table.insert(excludes, p)
 	end
 	copyAliases(m.aliases, aliases)
+	if type(m.entryNames) == "table" then
+		for k, v in m.entryNames do
+			if type(k) == "string" and type(v) == "string" then
+				entryNameMap[k] = v
+			end
+		end
+	end
 	if type(m.irFiles) == "table" then
 		irMap = m.irFiles
 	end
@@ -204,9 +239,11 @@ for _, entry in entries do
 end
 
 local resolvedCacheDir = if cacheDir ~= nil then util.resolvePath(cacheDir) else nil
+local resolvedEntryNames = parseEntryNames(rootAbs, entryNameMap)
 local g = graphMod.build(proj, entryAbsPaths, diag, {
 	include = if #includes > 0 then includes else nil,
 	exclude = if #excludes > 0 then excludes else nil,
+	entryNames = resolvedEntryNames,
 	cacheDir = resolvedCacheDir,
 	irMap = irMap,
 	buildCachedModel = if resolvedCacheDir ~= nil or irMap ~= nil then modelMod.buildCachedModel else nil,

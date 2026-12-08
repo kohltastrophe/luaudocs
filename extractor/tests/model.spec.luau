@@ -1516,4 +1516,40 @@ return function()
 		},
 		"INV-09/13/14/18 and Decision 3 accuracy upgrades (casts, overloads, generic subst, bare excluded re-export, pure data prop, Instance.new, non-exported types)"
 	)
+
+	-- Unsurfaced internal helper modules are marked internal = true, while surfaced entries/children are not
+	local intDoc = assembleInline({
+		{
+			id = "init.luau",
+			src = table.concat({
+				'local Helper = require("@self/helper")',
+				'local PublicChild = require("@self/child")',
+				"local M = { Child = PublicChild }",
+				"function M.run(): number return Helper.secret() end",
+				"return M",
+			}, "\n"),
+		},
+		{
+			id = "helper.luau",
+			surfaced = false,
+			src = "local H = {}\nfunction H.secret(): number return 1 end\nreturn H",
+		},
+		{
+			id = "child.luau",
+			src = "local C = {}\nfunction C.ping(): boolean return true end\nreturn C",
+		},
+	})
+	local intMods: { [string]: any } = {}
+	for _, m in intDoc.modules do
+		intMods[m.id] = m
+	end
+	t.eq(
+		{
+			intMods["init.luau"].internal == true,
+			intMods["child.luau"].internal == true,
+			intMods["helper.luau"].internal == true,
+		},
+		{ false, false, true },
+		"unsurfaced helper modules carry internal = true while surfaced entry and mounted child modules omit it"
+	)
 end

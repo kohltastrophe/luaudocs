@@ -60,6 +60,7 @@ describe("extract", () => {
 		const model = await runExtractor({
 			root: "/proj",
 			entries: ["src", "lib"],
+			entryNames: { src: "Core", lib: "Utils" },
 			projectFile: "default.project.json",
 			aliases: {
 				zeta: { url: "https://zeta.example/docs" },
@@ -83,6 +84,10 @@ describe("extract", () => {
 			"src",
 			"--entry",
 			"lib",
+			"--entry-name",
+			"lib=Utils",
+			"--entry-name",
+			"src=Core",
 			"--project-file",
 			"default.project.json",
 			"--alias",
@@ -213,5 +218,61 @@ describe("extract", () => {
 		const second = await extractorJson(req);
 		expect(second.trim()).toBe(validJson);
 		expect(execFileMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("skips non-module files, includes nested project configs, breaks equal-size ties, and tolerates cache I/O errors", async () => {
+		const root = tempDir();
+		const srcDir = join(root, "src");
+		const nestedDir = join(srcDir, "nested");
+		const hiddenDir = join(srcDir, ".hidden");
+		const cacheDir = join(root, ".cache");
+		mkdirSync(nestedDir, { recursive: true });
+		mkdirSync(hiddenDir, { recursive: true });
+		writeFileSync(join(nestedDir, ".luaurc"), '{"aliases":{}}\n');
+		writeFileSync(join(nestedDir, "sub.project.json"), '{"name":"Sub"}\n');
+		writeFileSync(join(hiddenDir, "Secret.luau"), "return {}\n");
+		writeFileSync(join(srcDir, "App.server.luau"), "return {}\n");
+		writeFileSync(join(srcDir, "App.client.luau"), "return {}\n");
+		writeFileSync(join(srcDir, "README.md"), "# notes\n");
+		// Identical file sizes exercise the deterministic path tie-breaker in LPT sharding.
+		for (let i = 0; i < 9; i += 1) {
+			writeFileSync(join(srcDir, `Same${i}.luau`), "return {}\n");
+		}
+		const validJson = modelJson([{ id: "src/Same0.luau", name: "Same0" }]);
+		execFileMock.mockImplementation(
+			(
+				_file: string,
+				args: readonly string[],
+				_options: unknown,
+				callback: (err: ExecFileException | null, stdout: string, stderr: string) => void,
+			) => {
+				callback(null, args.includes("--worker-manifest") ? "" : `${validJson}\n`, "");
+			},
+		);
+
+		// Exclude without include, plus a nonexistent entry path.
+		const out = await extractorJson({
+			root,
+			entries: ["src", "missing-entry"],
+			exclude: ["src/Same8.luau"],
+			cacheDir,
+		});
+		expect(out.trim()).toBe(validJson);
+
+		// Replace the written docmodel cache file with a directory so both cache read and write fail gracefully.
+		const { readdirSync, rmSync } = await import("node:fs");
+		const cacheFiles = readdirSync(cacheDir).filter((f) => f.startsWith("docmodel-"));
+		expect(cacheFiles).toHaveLength(1);
+		const modelCache = join(cacheDir, cacheFiles[0]!);
+		rmSync(modelCache);
+		mkdirSync(modelCache);
+
+		const fallback = await extractorJson({
+			root,
+			entries: ["src", "missing-entry"],
+			exclude: ["src/Same8.luau"],
+			cacheDir,
+		});
+		expect(fallback.trim()).toBe(validJson);
 	});
 });

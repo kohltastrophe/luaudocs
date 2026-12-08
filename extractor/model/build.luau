@@ -208,6 +208,7 @@ function build.run(ctx: Ctx, mod: ModuleData)
 		id = mod.id,
 		name = mod.name,
 		instancePath = mod.instancePath,
+		internal = if not mod.surfaced then true else nil,
 		doc = nil,
 		classes = {},
 		members = {},

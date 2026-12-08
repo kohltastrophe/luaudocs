@@ -108,6 +108,7 @@ export interface Module {
 	id: string;
 	name: string;
 	instancePath: string[];
+	internal?: boolean;
 	doc?: string;
 	aliasOf?: string;
 	classes: Class[];
@@ -228,6 +229,7 @@ const isModule = obj({
 	id: str,
 	name: str,
 	instancePath: arr(str),
+	internal: opt(bool),
 	doc: opt(str),
 	aliasOf: opt(str),
 	source: isSpan,

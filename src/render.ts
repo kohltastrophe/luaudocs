@@ -1108,6 +1108,7 @@ export async function renderProject(
 						await runExtractor({
 							root,
 							entries: config.source.entries,
+							entryNames: config.source.entryNames,
 							include: config.source.include,
 							exclude: config.source.exclude,
 							projectFile: config.source.projectFile,

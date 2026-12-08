@@ -1033,6 +1033,7 @@
 				"src",
 				"extra"
 			],
+			"internal": true,
 			"members": [],
 			"name": "extra",
 			"reexports": [],

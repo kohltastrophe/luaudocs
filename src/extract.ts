@@ -43,6 +43,7 @@ function extractorEntry(): string {
 export interface ExtractRequest {
 	root: string;
 	entries: string[];
+	entryNames?: Record<string, string>;
 	include?: string[];
 	exclude?: string[];
 	projectFile?: string;
@@ -209,6 +210,7 @@ function discoverProjectFiles(request: ExtractRequest): {
 	h.update(
 		JSON.stringify({
 			entries: request.entries,
+			entryNames: request.entryNames ?? null,
 			include: request.include ?? null,
 			exclude: request.exclude ?? null,
 			projectFile: request.projectFile ?? null,
@@ -269,6 +271,7 @@ async function populateIrCache(
 						root: resolve(request.root),
 						cacheDir: request.cacheDir,
 						projectFile: request.projectFile,
+						entryNames: request.entryNames ?? {},
 						aliases: request.aliases ?? {},
 						files: bucket.files,
 					}),
@@ -295,6 +298,12 @@ export async function extractorJson(request: ExtractRequest): Promise<string> {
 	const entry = extractorEntry();
 	const args = ["run", entry, "--", "--root", request.root];
 	for (const e of request.entries) args.push("--entry", e);
+	const entryNames = Object.entries(request.entryNames ?? {}).sort(([a], [b]) =>
+		compareCodePoints(a, b),
+	);
+	for (const [entryPath, name] of entryNames) {
+		args.push("--entry-name", `${entryPath}=${name}`);
+	}
 	for (const g of request.include ?? []) args.push("--include", g);
 	for (const g of request.exclude ?? []) args.push("--exclude", g);
 	if (request.projectFile) args.push("--project-file", request.projectFile);

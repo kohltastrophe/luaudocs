@@ -446,6 +446,7 @@ function cache.hydrate(ctx: members.Ctx, mod: any, fileIR: irMod.FileIR)
 		id = rawEntry.id,
 		name = if full then rawEntry.name else mod.name,
 		instancePath = mod.instancePath,
+		internal = if not mod.surfaced then true else nil,
 		doc = if full then rawEntry.doc else nil,
 		classes = {},
 		members = {},

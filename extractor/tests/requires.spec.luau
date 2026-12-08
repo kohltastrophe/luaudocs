@@ -424,6 +424,38 @@ return function()
 			{ false, true, true },
 			"graph --exclude pushes down excluded modules until lazily demanded via ensureLoaded"
 		)
+
+		-- Named entries: longest-prefix match renames root + descendant instance paths and module names
+		local namedRoot = util.joinPath(tmpBase, "named-entries")
+		fs.createDirectory(namedRoot)
+		fs.createDirectory(util.joinPath(namedRoot, "src"))
+		fs.createDirectory(util.joinPath(namedRoot, "src", "sub"))
+		fs.writeStringToFile(
+			util.joinPath(namedRoot, "src", "init.luau"),
+			'local Sub = require("@self/sub")\nreturn { Sub = Sub }'
+		)
+		fs.writeStringToFile(util.joinPath(namedRoot, "src", "sub", "init.luau"), "return { ok = true }")
+		local namedProj = requiresMod.load(namedRoot) :: any
+		local namedDiag = util.diagnostics()
+		local namedG = graphMod.build(namedProj, { util.joinPath(namedRoot, "src", "init.luau") }, namedDiag, {
+			entryNames = {
+				{ dir = util.normPath(util.joinPath(namedRoot, "src")), name = "Core" },
+				{ dir = util.normPath(util.joinPath(namedRoot, "src", "sub")), name = "SubPkg" },
+			},
+		})
+		local rootMod = namedG.byId["src/init.luau"]
+		local subMod = namedG.byId["src/sub/init.luau"]
+		t.eq({
+			rootMod and rootMod.name,
+			rootMod and rootMod.instancePath,
+			subMod and subMod.name,
+			subMod and subMod.instancePath,
+		}, {
+			"Core",
+			{ "Core" },
+			"SubPkg",
+			{ "SubPkg" },
+		}, "entryNames overrides module name and instancePath using longest-prefix match")
 	end)
 	rmTree(tmpBase)
 	assert(okTmp, tostring(tmpErr))

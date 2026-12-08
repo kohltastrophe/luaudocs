@@ -1108,6 +1108,7 @@
 				"Sample",
 				"Tween"
 			],
+			"internal": true,
 			"members": [],
 			"name": "Tween",
 			"reexports": [],
